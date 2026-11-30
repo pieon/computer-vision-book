@@ -6,7 +6,7 @@ import { narrator, play } from '../narrator.js'
 import { duck, loadModes, playEffect, preload, saveModes, setLoop, stopAll } from '../sounds.js'
 import BookEditor from './BookEditor.jsx'
 import PagePick from './PagePick.jsx'
-import { isRead, sameWord, talkIn, variants, words } from '../reading.js'
+import { isRead, readWords, sameWord, talkIn, variants, words } from '../reading.js'
 import { ORB_SURE } from '../fallback.js'
 import { watchTurn } from '../turn.js'
 import { VoiceAgent, agentOf, mouthOpen } from '../components/VoiceAgent.jsx'
@@ -41,6 +41,17 @@ function listen(mic, reading, book, onText) {
   }
 }
 
+// The line with the words at these positions (as words() counts them) marked as read
+function karaoke(text, readAt) {
+  let at = 0
+  return text.split(/(\s+)/).map((piece, k) => {
+    const start = at
+    at += words(piece).length
+    const read = readAt.some((i) => i >= start && i < at)
+    return <span key={k} className={read ? 'reader-said' : undefined}>{piece}</span>
+  })
+}
+
 // Unsure ORB replies in a row (~3 s) before asking to see the book
 const SHOW_BOOK_AFTER = 6
 const NEXT_SHOT_MS = 1000 // Next page photo delay, so the hand is gone
@@ -71,6 +82,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   const [mic, setMic] = useState(null) // mic track, for the reader's waveform
   const [cheer, setCheer] = useState(false) // reader waveform bounces after a read line
   const [showText, setShowText] = useState(false)
+  const [readAt, setReadAt] = useState([]) // karaoke: positions of the current line's words read
   const [showCam, setShowCam] = useState(true) // camera view; the camera keeps running for page turns either way
   const [paused, setPaused] = useState(false)
   const pausedRef = useRef(false)
@@ -84,6 +96,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       wordSound.current = null
       playEffect(ws.sound, `said "${ws.word}"`)
     }
+    if (tracking.current && !pausedRef.current) setReadAt(readWords(tracking.current.line, `${heard.current} ${text}`))
     if (!final || pausedRef.current) return
     if (!tracking.current && pageDone.current) { // page done: speech is talk
       const said = words(text)
@@ -262,6 +275,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   // New line: match only the reader's lines
   useEffect(() => {
     heard.current = ''
+    setReadAt([])
     const upcoming = page?.text.map((l, at) => ({ at, l })).filter(({ at, l }) => at > line && !voiceOf(l)).slice(0, 3) ?? []
     tracking.current = current && !voiceOf(current)
       ? {
@@ -460,7 +474,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
             <div key={i} ref={i === line ? lineRef : null}
               className={`reader-line${voiceOf(l) ? ' reader-narrator' : ''}${i === line && !turnWait && !finished ? ' reader-current' : ''}`}>
               <span className="reader-speaker">{l.Character}</span>
-              <p>{l.Dialogue}</p>
+              <p>{i === line && !voiceOf(l) ? karaoke(l.Dialogue, readAt) : l.Dialogue}</p>
             </div>
           )) : <p className="text-secondary">(No text on this page)</p>)}
           {question && (

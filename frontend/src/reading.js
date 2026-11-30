@@ -152,3 +152,8 @@ export function talkIn(lineVariants, nextVariants, text) {
   const spill = after.length && nextVariants.length ? isRead(nextVariants, after.join(' ')).outside : null
   return [before, ...(spill ? [spill.before, spill.after] : [after])].filter((side) => side.length >= 2).flat()
 }
+
+// Karaoke: positions of the line's words (as written) matched in the heard words
+export function readWords(line, heard) {
+  return [...new Set(matched(words(line), words(heard)).map((p) => p.at))]
+}

@@ -1,6 +1,6 @@
 // Self-check for the reading tracker's matcher. Run: node src/reading.test.js (prints "ok", or throws on a failure)
 import assert from 'node:assert/strict'
-import { isRead, talkIn, variants } from './reading.js'
+import { isRead, readWords, talkIn, variants } from './reading.js'
 
 const read = (line, heard) => isRead(variants(line), heard).read
 
@@ -79,4 +79,11 @@ assert.deepEqual(talk('"Certainly,"', 'said the manager. "My customers are alway
 assert.deepEqual(talk('"Pockets?"', 'said Corduroy to himself.', 'pockets wow said corduroy to himself thats funny'), ['thats', 'funny'], 'talk around the next line')
 assert.deepEqual(talkIn(variants('Zoe ran to the park.'), [], 'zoe ran to the park can i have a snack'), ['can', 'i', 'have', 'a', 'snack'], 'no next lines')
 
+// readWords: karaoke, only the words read
+const said = (line, heard) => readWords(line, heard).sort((a, b) => a - b)
+assert.deepEqual(said('Then he saw a huge stack', ''), [])
+assert.deepEqual(said('Then he saw a huge stack', 'then he saw'), [0, 1, 2])
+assert.deepEqual(said('"Pockets?" said Corduroy to himself.', 'buckets said corduroy to himself'), [0, 1, 2, 3, 4], 'mishearing by sound')
+assert.deepEqual(said('Then he saw a huge stack', 'then he a stack'), [0, 1, 3, 5], 'skipped words stay unlit')
+assert.deepEqual(said('The bag—the very bag Corduroy had discovered!', 'the bag the very'), [0, 1, 2], 'dash joins words as words() does')
 console.log('ok')
