@@ -1,10 +1,12 @@
 """Live transcription: the reader's mic audio in over a websocket, Deepgram's transcripts back out."""
+import re
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from backend import reading_log
-from backend.db import reading
+from backend.db import BOOK_ID, books, reading
+from backend.keyterms import book_keyterms
 from backend.clients import deepgram
 
 router = APIRouter()
@@ -21,13 +23,17 @@ async def listen(ws: WebSocket):
             yield await ws.receive_bytes()
 
     reading = ws.query_params.get("reading", "")
+    book_id = ws.query_params.get("book", "")
+    doc = books.find_one({"_id": book_id}, {"book": 1}) if re.match(BOOK_ID, book_id) else None
+    terms = book_keyterms(doc) if doc else []
+    reading_log.log(reading, "keyterms", ", ".join(terms))
 
     def on_text(text, final):
         reading_log.log(reading, f"deepgram {'final' if final else 'interim'}", text)
         return ws.send_json({"transcript": text, "final": final})
 
     try:
-        await deepgram.transcribe(chunks(), on_text)
+        await deepgram.transcribe(chunks(), on_text, terms)
     except WebSocketDisconnect:  # the reader left the book: the normal way this ends
         pass
     except Exception as e:  # e.g. missing key or Deepgram refused; show it, close the socket

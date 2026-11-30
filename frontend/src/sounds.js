@@ -11,13 +11,31 @@ export function saveModes(modes) {
 
 // Target loudness (RMS) per kind; voices are about 0.2. Tune by ear.
 const EFFECT = 0.1 // about half the voice
-const LOOP = 0.04 // a fifth of the voice
-const LOOP_DUCKED = 0.015 // while the child reads: quieter for them and the mic
+const LOOP = 0.03 // about a seventh of the voice
+const LOOP_DUCKED = 0.01 // while the child reads: quieter for them and the mic
 const MAX_BOOST = 12 // cap, so hiss isn't boosted
 const FADE = 0.5 // s
 
 const ctx = new (window.AudioContext || window.webkitAudioContext)()
 export const unlockSounds = () => ctx.resume().catch(() => {})
+
+// Live mic loudness (RMS of the latest ~20 ms) for the reader's waveform. Not connected to the speakers.
+export function micMeter(track) {
+  const src = ctx.createMediaStreamSource(new MediaStream([track]))
+  const analyser = ctx.createAnalyser()
+  analyser.fftSize = 1024
+  src.connect(analyser)
+  const buf = new Float32Array(analyser.fftSize)
+  return {
+    level() {
+      analyser.getFloatTimeDomainData(buf)
+      let sum = 0
+      for (const v of buf) sum += v * v
+      return Math.sqrt(sum / buf.length)
+    },
+    stop: () => src.disconnect(),
+  }
+}
 
 const buffers = new Map() // sound id -> Promise<AudioBuffer>
 function load(sound) {

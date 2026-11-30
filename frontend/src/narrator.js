@@ -8,3 +8,8 @@ export function unlock() {
   narrator.src = SILENCE
   narrator.play().catch(() => {}) // AbortError from the first line is fine
 }
+
+// Play `audio`, ignoring the AbortError a newer src or pause() causes
+export function play(audio, what = 'play') {
+  audio.play().catch((e) => { if (e.name !== 'AbortError') console.log(`[tts] ${what} failed:`, e) })
+}

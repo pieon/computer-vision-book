@@ -8,7 +8,7 @@ import os
 import backend.clients.arc as arc
 from backend.config import IMG_DIR
 from backend.db import books
-from backend.routes.books import (Flag, PageEdit, PageOrder, delete_page, edit_page, flag_page, list_books,
+from backend.routes.books import (PageEdit, PageOrder, delete_page, edit_page, list_books,
                                   reorder_pages, set_face)
 from backend.routes.scan import commit_page, image_name
 import backend.routes.books as books_route
@@ -52,7 +52,7 @@ try:
         [("Zoe", '"Who is there?"'), ("Narrator", "She looked around.")], pages["PageOne"]
     assert pages["Cover"] == before  # other pages untouched
     assert [c["Name"] for c in book[0]["Book"]["Characters"]] == ["Narrator", "Zoe"]  # "Unknown" gone, Zoe added
-    assert row()["unknown"] == []  # flag cleared in the Library
+    assert row()["unknown"] == []  # Unknown warning cleared in the Library
 
     # Cast screen face crops: stored on the character, kept through page edits, replaced files deleted
     zoe = lambda: next(c for c in books.find_one({"_id": BOOK})["book"][0]["Book"]["Characters"] if c["Name"] == "Zoe")  # noqa: E731
@@ -88,17 +88,7 @@ try:
     edit_page(PageEdit(text=[{"Character": "Zoe", "Dialogue": '"Who is there?"'}]), BOOK, "PageOne")
     assert row()["name"] == "The Very Hungry Caterpillar"
     edit_page(PageEdit(text=[{"Character": l["Character"], "Dialogue": l["Dialogue"]} for l in cover]), BOOK, "Cover")
-    # flags: shown per page in the Library row, kept through line edits, cleared by unflagging
-    assert row()["flagged"] == []
-    flag_page(Flag(flagged=True), BOOK, "PageOne")
-    assert row()["flagged"] == [2], row()
     edit_page(PageEdit(text=[{"Character": "Zoe", "Dialogue": '"Who is there?"'}]), BOOK, "PageOne")
-    assert row()["flagged"] == [2]
-    try:
-        flag_page(Flag(flagged=True), BOOK, "PageNine")
-        raise AssertionError("expected 404")
-    except HTTPException as e:
-        assert e.status_code == 404
 
     # delete page: later pages move up a key, texts stays one per page, the only page can't go
     commit_page(BOOK, 2, "page_003.png", "The end.", {})
@@ -115,12 +105,6 @@ try:
     doc = books.find_one({"_id": BOOK})
     assert [p["img"] for p in doc["book"][0]["Book"]["Pages"].values()] == ["page_003.png", "page_001.png"]
     assert doc["texts"] == ["The end.", "The Big Day"], doc["texts"]
-    flag_page(Flag(flagged=True), BOOK, "Cover")  # the flag follows its page when it moves
-    reorder_pages(PageOrder(order=["PageOne", "Cover"]), BOOK)
-    assert row()["flagged"] == [2], row()
-    flag_page(Flag(flagged=False), BOOK, "PageOne")
-    assert row()["flagged"] == []
-    reorder_pages(PageOrder(order=["PageOne", "Cover"]), BOOK)  # back to the order the checks below expect
     for bad in (["Cover"], ["Cover", "Cover"], ["Cover", "PageNine"]):
         try:
             reorder_pages(PageOrder(order=bad), BOOK)

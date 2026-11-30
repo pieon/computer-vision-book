@@ -1,6 +1,6 @@
 // Self-check for the reading tracker's matcher. Run: node src/reading.test.js (prints "ok", or throws on a failure)
 import assert from 'node:assert/strict'
-import { isRead, variants } from './reading.js'
+import { isRead, talkIn, variants } from './reading.js'
 
 const read = (line, heard) => isRead(variants(line), heard).read
 
@@ -35,5 +35,48 @@ assert.deepEqual(isRead(variants('Zoe ran to the park.'), 'um zoe ran to the big
   'heard words that matched nothing')
 assert.deepEqual(isRead(variants('I’m going to help with our wash.'), 'i am going to help with our wash').unmatched,
   ['i', 'am'], 'first passing variant is the as-written one, so "i am" is unmatched there')
+
+// sound-alikes and split/joined words
+assert.ok(read('Wilbur looked at Charlotte.', 'wilbur looked at sharlot'), 'same sound, different spelling')
+assert.ok(read('The knight rode home.', 'the night rode home'), 'silent letter')
+assert.ok(read('Wilbur ran.', 'will bur ran'), 'one word heard as two')
+assert.deepEqual(isRead(variants('Wilbur ran.'), 'will bur ran').matches[0], { book: 'wilbur', heard: 'will bur' }, 'split pair keeps both words')
+assert.deepEqual(isRead(variants('Wilbur ran.'), 'will bur ran').unmatched, [], 'both halves of the split are used')
+assert.ok(read('He went in to the house.', 'he went into the house'), 'two words heard as one')
+assert.ok(!read('Zoe ate a pie.', 'zoe it i'), 'tiny sound-alikes do not count')
+assert.ok(!read('Wilbur looked at Charlotte.', 'can we go outside now'), 'unrelated speech still fails')
+
+// 2026-11-27 misses: word-level tweaks and the back part of the line
+assert.ok(read('she exclaimed.', 'she explained'), 'long word two letters off')
+assert.ok(read('Corduroy waited patiently.', 'portrait weighted patient'), 'short line, mostly misheard')
+// accepted misses: last word misheard and under 80% (the CA hybrid and the 60% rule were dropped for a simpler check)
+assert.ok(!read('Then he saw a huge stack of colorful clothes in a laundry bag.', 'then he saw a huge stack of healthy clothes in the laundry room'), 'accepted miss: 77%, last word misheard')
+assert.ok(!read('Then he saw a huge stack of colorful clothes in a laundry bag.', 'then he saw a huge um stack wait of healthy clothes oh in the laundry room'), 'accepted miss: stumbling reader')
+assert.ok(!read("He unbuttoned Corduroy's shoulder straps and put his overalls in the dryer.", "he unbuttoned corduroy's shoulders wraps and put the his oval in the front"), 'accepted miss: many small mishearings')
+assert.ok(!read('Without hesitating, he climbed inside the bag, which was filled with pieces of wet laundry.', 'with just filled with pieces of wet mop'), 'accepted miss: start lost and last word misheard')
+assert.ok(read('Without hesitating, he climbed inside the bag, which was filled with pieces of wet laundry.', 'which was filled with pieces of wet laundry'), 'start of the line lost: back part')
+assert.ok(isRead(variants('she exclaimed.'), 'she explained').how, 'how is reported')
+assert.ok(!read('she exclaimed.', "it's clean"), 'misheard short line')
+assert.ok(!read('she exclaimed.', 'chicks claim'), 'misheard short line 2')
+assert.ok(!read('Lisa was reluctant to leave without Corduroy, but her mother insisted.', 'lisa was the'), 'only started a long line')
+assert.ok(!read('The big brown dog jumped over the fence.', 'the big dog jumped'), 'only started, half the words')
+
+// outside: talk before / after the line, not mishearings inside it
+const out = (line, heard) => isRead(variants(line), heard).outside
+assert.deepEqual(out('Zoe ran to the park.', 'zoe ran to the park can i have a snack').after, ['can', 'i', 'have', 'a', 'snack'])
+assert.deepEqual(out('Zoe ran to the park.', 'um wait what zoe ran to the park').before, ['wait', 'what'], 'fillers dropped')
+assert.deepEqual(out('Zoe ran to the park.', 'can i have a snack please'), { before: [], after: ['can', 'i', 'have', 'a', 'snack', 'please'] })
+assert.deepEqual(out('Then he saw a huge stack of colorful clothes in a laundry bag.', 'then he saw a huge stack of healthy clothes in the laundry room'),
+  { before: [], after: ['room'] }, 'substitutions inside the line are not talk')
+assert.deepEqual(out('When the time came for Lisa to fetch her bear, he was gone.', 'pet her bare us'), { before: ['pet'], after: ['us'] })
+
+// talkIn: words that are the next lines being read are not talk
+const talk = (line, next, heard) => talkIn(variants(line), variants(next), heard)
+assert.deepEqual(talk('"Pockets?"', 'said Corduroy to himself. "I don\'t have a pocket!" He slid off the chair.', 'buckets set corduroy to himself'), [], 'next line, misheard')
+assert.deepEqual(talk('she explained.', '"May I look around?" "Certainly," said the manager.', 'maybe i look around'), [], 'tracker a line behind')
+assert.deepEqual(talk('"Certainly,"', 'said the manager. "My customers are always leaving things."', 'certainly said the manager'), [], 'short next line')
+assert.deepEqual(talk('"Certainly,"', 'said the manager. "My customers are always leaving things."', 'certainly i like his overalls'), ['i', 'like', 'his', 'overalls'], 'real talk')
+assert.deepEqual(talk('"Pockets?"', 'said Corduroy to himself.', 'pockets wow said corduroy to himself thats funny'), ['thats', 'funny'], 'talk around the next line')
+assert.deepEqual(talkIn(variants('Zoe ran to the park.'), [], 'zoe ran to the park can i have a snack'), ['can', 'i', 'have', 'a', 'snack'], 'no next lines')
 
 console.log('ok')

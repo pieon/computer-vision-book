@@ -11,6 +11,10 @@ export async function request(url, options) {
 
 export const getJson = (url) => request(url)
 
+// The book inside a /books reply (stored as [{ Book }])
+export const bookOf = (doc) => doc?.[0].Book
+export const getBook = (id) => getJson(`/books/${id}`).then(bookOf)
+
 // DELETE that also counts "already gone" (404) as done.
 export const remove = (url) => request(url, { method: 'DELETE' }).catch((e) => { if (e.status !== 404) throw e })
 

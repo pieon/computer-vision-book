@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getJson, remove as removeUrl } from '../api.js'
-import { FlagIcon, SearchIcon, SortIcon } from '../components/icons.jsx'
+import { SearchIcon, SortIcon } from '../components/icons.jsx'
 import TabBar from '../components/TabBar.jsx'
 import ScanProgress from '../components/ScanProgress.jsx'
 import { cancel as cancelUploads, landed, scanning, useScanQueue } from '../scanQueue.js'
@@ -179,10 +179,6 @@ export default function Library({ onHome, onLibrary, onScan, resume }) {
                 Edit Book
                 {menuFor.unknown?.length > 0 && ` (Failed to assign the character at page${menuFor.unknown.length > 1 ? 's' : ''} ${menuFor.unknown.join(', ')})`}
               </span>
-              {menuFor.flagged?.length > 0 && (
-                <span className="library-flag" role="img"
-                  aria-label={`flagged page${menuFor.flagged.length > 1 ? 's' : ''} ${menuFor.flagged.join(', ')}`}>{FlagIcon}</span>
-              )}
             </button>
             <button type="button" role="menuitem" className="library-danger"
               onClick={() => { const b = menuFor; setMenuFor(null); remove(b) }}>

@@ -76,7 +76,7 @@ function ReadingChart({ minutes }) {
   )
 }
 
-// Home: scanning streak, reading time, and the last book read
+// Home: reading streak, reading time, and the last book read
 export default function Home({ onHome, onLibrary, onScan, onOpenBook }) {
   const [stats, setStats] = useState(null)
   const [error, setError] = useState('')
@@ -89,10 +89,10 @@ export default function Home({ onHome, onLibrary, onScan, onOpenBook }) {
 
   const week = thisWeek()
   const todayKey = dayKey(new Date())
-  const scanned = new Set((stats?.scans ?? []).map((t) => dayKey(new Date(t))))
+  const readDays = new Set((stats?.reading ?? []).map((r) => dayKey(new Date(r.start))))
   const minutes = week.slice(0, (new Date().getDay() + 6) % 7 + 1).map((d) => (stats?.reading ?? [])
     .filter((r) => dayKey(new Date(r.start)) === dayKey(d)).reduce((sum, r) => sum + r.minutes, 0))
-  const scanDays = week.filter((d) => scanned.has(dayKey(d)))
+  const daysRead = week.filter((d) => readDays.has(dayKey(d)))
   const latest = stats?.latest
   const read = latest?.read
   const unfinished = read && !read.finished
@@ -112,16 +112,16 @@ export default function Home({ onHome, onLibrary, onScan, onOpenBook }) {
       <section className="home-card" aria-labelledby="home-week">
         <h2 id="home-week">This week</h2>
         <p className="home-sub">
-          {stats ? `Scanned on ${scanDays.length} day${scanDays.length === 1 ? '' : 's'}` : 'Loading...'}
+          {stats ? `Read on ${daysRead.length} day${daysRead.length === 1 ? '' : 's'}` : 'Loading...'}
         </p>
-        <ol className="home-days" aria-label="Days with scans this week">
+        <ol className="home-days" aria-label="Days with reading this week">
           {week.map((d, i) => {
-            const on = scanned.has(dayKey(d))
+            const on = readDays.has(dayKey(d))
             return (
               <li key={i} className={dayKey(d) === todayKey ? 'home-today' : undefined}>
                 <span className={on ? 'home-dot home-dot-on' : 'home-dot'} aria-hidden="true" />
                 <span aria-hidden="true">{DAYS[i]}</span>
-                <span className="visually-hidden">{DAY_NAMES[i]}: {on ? 'scanned' : 'no scans'}</span>
+                <span className="visually-hidden">{DAY_NAMES[i]}: {on ? 'read' : 'no reading'}</span>
               </li>
             )
           })}

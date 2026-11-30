@@ -180,6 +180,9 @@ pre { white-space: pre-wrap; font-size: 13px; background: #000; padding: 12px; b
   letter-spacing: 0.05em; text-transform: uppercase; color: #9a9a9a; }
 .reader .reader-cam { position: fixed; right: 16px; bottom: 16px; width: min(200px, 35vw); aspect-ratio: 4 / 3; overflow: hidden;
   border-radius: 12px; background: #000; box-shadow: 0 4px 16px #000a; display: grid; place-items: center; font-size: 0.75rem; }
+/* camera view off: invisible, but the video keeps playing (page-turn checks read its frames) */
+.reader .reader-cam.hidden { opacity: 0; pointer-events: none; }
+.reader:where(:has(.reader-cam.hidden)) .reader-controls { margin-bottom: 16px; } /* landscape layout keeps its own */
 .reader .reader-cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
 .reader .reader-cam span { position: relative; padding: 8px; text-align: center; }
 /* player-style controls: previous line, pause/play, next line */
@@ -219,23 +222,12 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
 .editor .pages-thumb { width: 64px; height: 84px; object-fit: cover; border-radius: 6px; background: #1c1c1c; flex: none; }
 .editor .editor-line .form-select.editor-unknown { background-color: #ff9f0a; color: #000; font-weight: 600; }
 
-/* Reader header: To Library | Page N | Show text + flag */
+/* Reader header: To Library | Page N | Show text */
 .reader .reader-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; margin-bottom: 16px; }
 .reader .reader-head > .btn { justify-self: start; }
 .reader .reader-head-end { justify-self: end; display: flex; align-items: center; gap: 12px; white-space: nowrap; }
-/* flag: red outline, filled red once flagged */
-.reader-flag, .pages-flag { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; flex: none;
-  border: 2px solid #ff453a; background: none; color: #ff453a; }
-.reader-flag svg { width: 20px; height: 20px; }
-.reader-flag.on { background: #ff453a33; }
-.reader-flag.on svg, .pages-flag svg, .library-flag svg { fill: currentColor; }
-/* Library menu: Edit Book's flag on the right */
+/* Library menu items */
 .library .library-menu button { display: flex; align-items: center; gap: 12px; }
-.library .library-flag { margin-left: auto; color: #ff453a; display: grid; flex: none; }
-/* Edit Book list: tap the filled flag to clear it */
-.editor .pages-flag { width: 34px; height: 34px; background: #ff453a33; }
-.editor .pages-flag svg { width: 18px; height: 18px; }
-.editor .pages-flag-note { color: #ff453a; }
 
 /* Cast (Who reads?) */
 .cast { padding-bottom: 195px !important; } /* clears the ring */
@@ -268,28 +260,28 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
 .cast .cast-play { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 1px solid #ffffff40; background: none; color: inherit; display: grid; place-items: center; padding: 0; }
 .cast .cast-play svg { width: 18px; height: 18px; }
 .cast .cast-hint { margin: 12px 0 0; font-size: .9rem; color: #ffffff99; text-align: center; }
-/* voice orb: color --c, size --s, shape --r */
-.cast-orb { display: block; position: relative; width: calc(var(--s, 56px) * var(--w, 1)); height: var(--s, 56px); border-radius: var(--r, 50%);
+/* voice agent: color --c, size --s, shape --r */
+.cast-agent { display: block; position: relative; width: calc(var(--s, 56px) * var(--w, 1)); height: var(--s, 56px); border-radius: var(--r, 50%);
   background: radial-gradient(circle at 32% 28%, #fff9 0, var(--c) 42%, color-mix(in srgb, var(--c) 55%, #000) 100%);
   box-shadow: 0 0 18px 2px color-mix(in srgb, var(--c) 60%, transparent), inset 0 -6px 14px #0004; }
-.cast-orb-reader { background: radial-gradient(circle at 32% 28%, #fff 0, #f5f5f5 45%, #b9bec6 100%); box-shadow: 0 0 18px 2px #ffffff70, inset 0 -6px 14px #0003; }
-.cast-orb::before, .cast-orb::after { content: ''; position: absolute; top: 38%; width: calc(var(--s, 56px) * .1); height: calc(var(--s, 56px) * .2);
+.cast-agent-reader { background: radial-gradient(circle at 32% 28%, #fff 0, #f5f5f5 45%, #b9bec6 100%); box-shadow: 0 0 18px 2px #ffffff70, inset 0 -6px 14px #0003; }
+.cast-agent::before, .cast-agent::after { content: ''; position: absolute; top: 38%; width: calc(var(--s, 56px) * .1); height: calc(var(--s, 56px) * .2);
   border-radius: 99px; background: #15171ae6; transition: top .2s; animation: cast-blink 5s var(--d, 0s) infinite; }
-.cast-orb::before { left: calc(50% - var(--s, 56px) * .2); }
-.cast-orb::after { right: calc(50% - var(--s, 56px) * .2); }
-.cast-ring-item.picked .cast-orb::before, .cast-ring-item.picked .cast-orb::after { top: 30%; }
+.cast-agent::before { left: calc(50% - var(--s, 56px) * .2); }
+.cast-agent::after { right: calc(50% - var(--s, 56px) * .2); }
+.cast-ring-item.picked .cast-agent::before, .cast-ring-item.picked .cast-agent::after { top: 30%; }
 @keyframes cast-blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
-@media (prefers-reduced-motion: reduce) { .cast-orb::before, .cast-orb::after { animation: none; } }
-.cast-orb-flying { position: fixed; z-index: 50; pointer-events: none; }
-.cast-orb-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.cast-orb-name { font-size: .8rem; white-space: nowrap; color: #fff; }
+@media (prefers-reduced-motion: reduce) { .cast-agent::before, .cast-agent::after { animation: none; } }
+.cast-agent-flying { position: fixed; z-index: 50; pointer-events: none; }
+.cast-agent-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.cast-agent-name { font-size: .8rem; white-space: nowrap; color: #fff; }
 .cast .cast-ring { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; height: 175px; overflow: hidden; touch-action: pan-y; user-select: none;
   background: #16181bf2; border-top: 1px solid #ffffff1f; }
 .cast .cast-ring-center { position: absolute; left: 50%; top: 28px; width: 80px; height: 80px; transform: translateX(-50%); pointer-events: none; }
 .cast .cast-ring-item { position: absolute; left: 50%; top: 28px; padding: 0; border: 0; background: none; color: inherit; transition: transform .3s ease, opacity .3s ease; }
 .cast .cast-ring-item.dragging { transition: none; }
-.cast .cast-ring-item.picked .cast-orb { transform: scale(1.12); box-shadow: 0 0 30px 8px color-mix(in srgb, var(--c) 75%, transparent), inset 0 -6px 14px #0004; }
-.cast .cast-ring-item .cast-orb { transition: transform .2s, box-shadow .2s; }
+.cast .cast-ring-item.picked .cast-agent { transform: scale(1.12); box-shadow: 0 0 30px 8px color-mix(in srgb, var(--c) 75%, transparent), inset 0 -6px 14px #0004; }
+.cast .cast-ring-item .cast-agent { transition: transform .2s, box-shadow .2s; }
 .cast .cast-ring-arrow { position: absolute; top: 48px; z-index: 20; width: 40px; height: 40px; border-radius: 50%; border: 1px solid #ffffff40; background: #16181bcc; color: #fff; font-size: 1.5rem; line-height: 1; padding: 0; }
 .cast .cast-ring-arrow.left { left: 12px; }
 .cast .cast-ring-arrow.right { right: 12px; }
@@ -297,10 +289,7 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
 /* voiced line progress */
 .reader .reader-cue { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%; min-height: 120px; justify-content: center; }
 .reader .reader-cue-note { margin: 0; color: #5b9bff; font-weight: 600; font-size: 1.4rem; }
-/* the reader's own line: a mic instead of the bar */
-.reader .reader-mic { width: 120px; height: 120px; border-radius: 50%; display: grid; place-items: center; background: #5b9bff; color: #fff; }
 .reader .reader-tts { display: block; width: min(100%, 520px); height: 14px; appearance: none; border: none; border-radius: 7px; background: #ffffff26; overflow: hidden; }
-.reader .reader-mic svg { width: 56px; height: 56px; }
 .reader .reader-tts::-webkit-progress-bar { background: #ffffff26; }
 .reader .reader-tts::-webkit-progress-value { background: #5b9bff; }
 .reader .reader-tts::-moz-progress-bar { background: #5b9bff; }
@@ -324,30 +313,61 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
 /* reader voice row */
 .reader .reader-stage { gap: 20px; }
 .reader-cast-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-bottom: 12px; }
-.reader-cast { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 20px; padding-top: 20px; }
+.reader-cast { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 24px; padding-top: 40px; }
 .reader-cast-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px;
   transform-origin: 50% 100%; transition: transform .3s ease; }
 .reader-cast-item.speaking { z-index: 1; transform: scale(1.5); }
-.reader-cast-item.speaking .cast-orb { box-shadow: 0 0 30px 8px color-mix(in srgb, var(--c) 75%, transparent), inset 0 -6px 14px #0004; }
+.reader-cast-item.speaking .cast-agent { box-shadow: 0 0 30px 8px color-mix(in srgb, var(--c) 75%, transparent), inset 0 -6px 14px #0004; }
 .reader-cast-name { max-width: 110px; font-size: .75rem; color: #ffffffb0; line-height: 1.2; overflow-wrap: break-word; }
 .reader-cast-item.speaking .reader-cast-name { font-size: .55rem; color: #fff; }
-.reader-cast.looking .cast-orb::before, .reader-cast.looking .cast-orb::after { top: 30%; }
+.reader-cast.looking .cast-agent::before, .reader-cast.looking .cast-agent::after { top: 30%; }
+/* mouth: hidden until the voice speaks. Three loops with uneven lengths so the pattern doesn't visibly repeat:
+   shapes (transform), jaw bob (translate), corner roundness (border-radius). --open (mouthOpen in VoiceAgent.jsx, from the audio's progress)
+   scales the whole opening: ramps up at the start, winds down at the end of the line */
+.cast-agent-mouth { position: absolute; left: 50%; top: 66%; width: calc(var(--s, 56px) * .22); height: calc(var(--s, 56px) * .14);
+  margin-left: calc(var(--s, 56px) * -.11); border-radius: 40% 40% 50% 50%; background: #15171ae6; transform: scaleY(0);
+  scale: calc(.7 + .3 * var(--open, 1)) var(--open, 1); transition: scale .12s linear; }
+.talking .cast-agent-mouth { animation: agent-talk 1.8s ease-in-out infinite, agent-jaw .75s ease-in-out infinite alternate,
+  agent-lips 2.7s ease-in-out infinite; }
+/* ah, m (closed), ee (wide, thin), oh (round), half, oo (small round), ah */
+@keyframes agent-talk {
+  0% { transform: scale(1, .25); } 9% { transform: scale(1, 1); } 17% { transform: scale(.9, .1); }
+  27% { transform: scale(1.25, .4); } 38% { transform: scale(.75, .85); } 46% { transform: scale(.95, .55); }
+  54% { transform: scale(1, .08); } 63% { transform: scale(1.05, .95); } 72% { transform: scale(.6, .6); }
+  81% { transform: scale(1.15, .35); } 90% { transform: scale(.95, .75); } 100% { transform: scale(1, .25); } }
+@keyframes agent-jaw { from { translate: 0 0; } to { translate: 0 calc(var(--s, 56px) * .025); } }
+@keyframes agent-lips { 0%, 100% { border-radius: 40% 40% 50% 50%; } 33% { border-radius: 50%; } 66% { border-radius: 30% 30% 60% 60% / 40% 40% 60% 60%; } }
 .reader-cast-bubble { position: relative; margin: 0; padding: 10px 18px; border-radius: 18px; background: #fff; color: #1d1f23;
   font-weight: 700; font-size: 1.1rem; animation: guide-in .3s ease-out; }
 .reader-cast-bubble::after { content: ""; position: absolute; left: 50%; bottom: -9px; margin-left: -9px;
   border: 9px solid transparent; border-bottom: 0; border-top-color: #fff; }
-@media (prefers-reduced-motion: reduce) { .reader-cast-item { transition: none; } .reader-cast-bubble { animation: none; } }
+/* hand-over: last speaker looks down at the reader waveform; a read line bounces it and the cast blinks */
+.reader-cast-item.handing .cast-agent::before, .reader-cast-item.handing .cast-agent::after { top: 50%; }
+/* reader's turn: live mic waveform (MicWave.jsx); grows in, bounces when the line is read */
+.reader .reader-wave { display: block; width: min(100%, 300px); height: 80px; animation: me-in .4s ease-out; }
+.reader .reader-wave.cheer { animation: me-bounce .6s ease-out; }
+.reader-cast.cheer .cast-agent::before, .reader-cast.cheer .cast-agent::after { animation: cast-blink-now .35s; }
+@keyframes me-in { from { transform: scale(0); } }
+@keyframes me-bounce { 30% { transform: translateY(-22px) scale(1.05, .95); } 55% { transform: translateY(0) scale(1.08, .9); } 75% { transform: translateY(-8px); } }
+@keyframes cast-blink-now { 50% { transform: scaleY(.1); } }
+@media (prefers-reduced-motion: reduce) { .reader-cast-item { transition: none; } .reader-cast-bubble { animation: none; }
+  .talking .cast-agent-mouth { animation: none; transform: scaleY(.5); transition: none; }
+  .reader .reader-wave, .reader .reader-wave.cheer, .reader-cast.cheer .cast-agent::before, .reader-cast.cheer .cast-agent::after { animation: none; } }
 
 /* Sounds menu */
-.reader-sounds { position: relative; }
-.reader-sounds summary { cursor: pointer; padding: 4px 10px; border: 1px solid #ffffff40; border-radius: 999px; list-style: none; }
-.reader-sounds summary::-webkit-details-marker { display: none; }
-.reader-sounds[open] summary { background: #ffffff1a; }
-.reader-sounds-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 25; min-width: 230px; padding: 12px 14px;
+/* Settings (gear): camera view + sounds */
+.reader-settings { position: relative; }
+.reader-settings summary { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; cursor: pointer;
+  border: 1px solid #ffffff40; list-style: none; }
+.reader-settings summary svg { width: 20px; height: 20px; }
+.reader-settings summary::-webkit-details-marker { display: none; }
+.reader-settings[open] summary { background: #ffffff1a; }
+.reader-settings-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 25; min-width: 230px; padding: 12px 14px;
   display: flex; flex-direction: column; gap: 8px; border-radius: 12px; background: #1c1f24; border: 1px solid #ffffff26;
   box-shadow: 0 8px 24px #000a; text-align: left; }
-.reader-sounds-menu fieldset { margin: 0; padding: 0; border: 0; }
-.reader-sounds-menu legend { margin: 0 0 4px; font-size: .8rem; color: #ffffffa0; float: none; width: auto; }
+.reader-settings-menu fieldset { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px; }
+.reader-settings-menu fieldset fieldset { gap: 0; }
+.reader-settings-menu legend { margin: 0 0 4px; font-size: .8rem; color: #ffffffa0; float: none; width: auto; }
 
 /* Edit Book sounds */
 .editor-sounds { margin-top: 24px; padding-top: 16px; border-top: 1px solid #ffffff1f; }
@@ -411,8 +431,7 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
 @media (orientation: landscape) and (max-height: 500px) {
   .reader .reader-cast { padding-top: 12px; }
   .reader .reader-cue { min-height: 0; gap: 10px; }
-  .reader .reader-mic { width: 84px; height: 84px; }
-  .reader .reader-mic svg { width: 40px; height: 40px; }
+  .reader .reader-wave { height: 56px; }
   .cast { padding-bottom: 140px !important; }
   .cast .cast-ring { height: 175px; zoom: 0.72; } /* short screen */
   .cast .cast-card { min-height: 150px; }

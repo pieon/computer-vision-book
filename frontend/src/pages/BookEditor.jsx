@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { getJson, remove, request } from '../api.js'
+import { bookOf, getBook, remove, request } from '../api.js'
 import { PauseIcon, PlayIcon, TrashIcon } from '../components/icons.jsx'
 
 const NEW = '\u0000new' // speaker <select> value for "+ New character…"
@@ -34,7 +34,7 @@ function PageSounds({ id, pageKey, page, onChange }) {
     stop()
     remove(`/books/${id}/pages/${pageKey}/sounds/${slot}`)
       .catch((e) => window.alert(`Couldn't remove it: ${e.message}`))
-      .then(() => getJson(`/books/${id}`)).then((b) => b && onChange(b[0].Book.Pages[pageKey].sounds))
+      .then(() => getBook(id)).then((book) => book && onChange(book.Pages[pageKey].sounds))
   }
   function again() {
     setBusy(true)
@@ -79,8 +79,8 @@ export default function BookEditor({ id, index, onBack }) {
   const [dragging, setDragging] = useState(null) // line being dragged, or null
 
   useEffect(() => {
-    getJson(`/books/${id}`)
-      .then((b) => { setBook(b[0].Book); setDraft(lines(Object.values(b[0].Book.Pages)[index])) })
+    getBook(id)
+      .then((book) => { setBook(book); setDraft(lines(Object.values(book.Pages)[index])) })
       .catch((e) => setError(e.message))
   }, [id, index])
 
@@ -124,11 +124,11 @@ export default function BookEditor({ id, index, onBack }) {
     setSaving(true)
     try {
       const text = draft.filter((l) => l.Dialogue.trim()) // drop empty lines
-      const saved = await request(`/books/${id}/pages/${key}`, {
+      const saved = bookOf(await request(`/books/${id}/pages/${key}`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
-      })
-      setBook(saved[0].Book)
-      setDraft(lines(saved[0].Book.Pages[key]))
+      }))
+      setBook(saved)
+      setDraft(lines(saved.Pages[key]))
       setDirty(false)
       return true
     } catch (e) {
