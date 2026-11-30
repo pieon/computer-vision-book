@@ -58,6 +58,25 @@ def test_page_path(fake):
     assert sounds.source().__name__.endswith("freesound")
 
 
+def test_speech():
+    from backend.routes import tts
+    elevenlabs.TTS_DIR = tempfile.mkdtemp()
+    fake = FakeSfx()
+    elevenlabs._client = type("C", (), {"text_to_speech": fake})()
+    path = elevenlabs.clip(" Hello there. ", "vid123")
+    assert path.endswith(".mp3") and open(path, "rb").read() == b"ID3mp3"
+    assert fake.calls == [{"voice_id": "vid123", "text": "Hello there.", "model_id": "eleven_flash_v2_5",
+                           "output_format": "mp3_44100_128"}]
+    assert elevenlabs.clip("Hello there.", "vid123") == path and len(fake.calls) == 1  # cached
+    tts.ELEVEN["umbriel"] = "vid123"
+    try:
+        assert tts.clip_path("Hello there.", "Umbriel") == path
+        assert tts.clip_path("Hello there.", "Puck").endswith(".wav")  # not mapped: Vertex
+    finally:
+        del tts.ELEVEN["umbriel"]
+
+
 if __name__ == "__main__":
     test_page_path(test_generate())
+    test_speech()
     print("ok elevenlabs")
