@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { getJson, request } from '../api.js'
-import { FlagIcon, TrashIcon } from '../components/icons.jsx'
+import { bookOf, getBook, request } from '../api.js'
+import { TrashIcon } from '../components/icons.jsx'
 import ScanProgress from '../components/ScanProgress.jsx'
 import { landed, scanning, useScanQueue } from '../scanQueue.js'
 
@@ -17,7 +17,7 @@ export default function PageList({ id, onBack, onOpen, onAdd }) {
   const uploading = scanning().includes(id)
 
   useEffect(() => {
-    getJson(`/books/${id}`).then((b) => setBook(b[0].Book)).catch((e) => setError(e.message))
+    getBook(id).then(setBook).catch((e) => setError(e.message))
   }, [id, pagesIn])
 
   if (error) return <div className="container py-3"><div className="alert alert-danger">Couldn't load book: {error}</div>
@@ -32,7 +32,7 @@ export default function PageList({ id, onBack, onOpen, onAdd }) {
   async function apply(url, options, what) {
     setBusy(true)
     try {
-      setBook((await request(url, options))[0].Book)
+      setBook(bookOf(await request(url, options)))
     } catch (e) {
       window.alert(`Couldn't ${what}: ${e.message}`)
     } finally {
@@ -64,17 +64,7 @@ export default function PageList({ id, onBack, onOpen, onAdd }) {
     setDragging(null)
     saveOrder(pages.map(([k]) => k))
   }
-  async function unflag(i) {
-    const [key, page] = pages[i]
-    try {
-      await request(`/books/${id}/pages/${key}/flag`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flagged: false }),
-      })
-      setBook((b) => ({ ...b, Pages: { ...b.Pages, [key]: { ...page, flagged: false } } }))
-    } catch (e) {
-      window.alert(`Couldn't clear the flag: ${e.message}`)
-    }
-  }
+
   function del(i) {
     if (!window.confirm(`Delete page ${i + 1} and its photo? This can't be undone.`)) return
     apply(`/books/${id}/pages/${pages[i][0]}`, { method: 'DELETE' }, 'delete the page')
@@ -90,7 +80,6 @@ export default function PageList({ id, onBack, onOpen, onAdd }) {
       <ScanProgress id={id} />
       {uploading && <p className="text-secondary">New pages are being prepared; moving and deleting unlock when they're done.</p>}
 
-      {pages.some(([, p]) => p.flagged) && <p className="pages-flag-note">Flagged pages were marked while reading. Tap the flag to clear it once fixed.</p>}
       {unknown > 0 && <p className="pages-unknown-note">Pages marked "Unknown" have a line whose speaker needs fixing. Tap one to fix it.</p>}
       {pages.map(([key, page], i) => {
         const unknownLines = page.text.filter((l) => l.Character === 'Unknown').length
@@ -114,10 +103,6 @@ export default function PageList({ id, onBack, onOpen, onAdd }) {
               {unknownLines > 0 && <span className="pages-unknown">Unknown ×{unknownLines}</span>}
             </span>
           </button>
-          {page.flagged && (
-            <button type="button" className="pages-flag" onClick={() => unflag(i)} disabled={busy}
-              aria-label={`Page ${i + 1} is flagged; clear the flag`} title="Clear the flag">{FlagIcon}</button>
-          )}
           <div className="editor-tools">
             <button type="button" className="btn btn-sm btn-outline-danger" aria-label={`Delete page ${i + 1}`}
               title={pages.length === 1 ? "A book's only page can't be deleted" : undefined}

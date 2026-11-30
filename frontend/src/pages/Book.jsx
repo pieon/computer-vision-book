@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { getJson, request, timing, ttsUrl } from '../api.js'
-import { frameBuffer, frameSheet, snap, startCamera, watchMotion } from '../camera.js'
-import { FlagIcon, MicIcon, NextIcon, NextPageIcon, PauseIcon, PlayIcon, PrevIcon, PrevPageIcon } from '../components/icons.jsx'
-import { narrator } from '../narrator.js'
+import { getBook, getJson, request, ttsUrl } from '../api.js'
+import { snap, startCamera } from '../camera.js'
+import { NextIcon, NextPageIcon, PauseIcon, PlayIcon, PrevIcon, PrevPageIcon, SettingsIcon } from '../components/icons.jsx'
+import { narrator, play } from '../narrator.js'
 import { duck, loadModes, playEffect, preload, saveModes, setLoop, stopAll } from '../sounds.js'
 import BookEditor from './BookEditor.jsx'
 import PagePick from './PagePick.jsx'
-import { isRead, variants, words } from '../reading.js'
-import { FALLBACK_AFTER, mixedStep, ORB_SURE, START } from '../fallback.js'
-import { Orb, orbOf } from '../components/Orb.jsx'
+import { isRead, sameWord, talkIn, variants, words } from '../reading.js'
+import { ORB_SURE } from '../fallback.js'
+import { watchTurn } from '../turn.js'
+import { VoiceAgent, agentOf, mouthOpen } from '../components/VoiceAgent.jsx'
+import { MicWave } from '../components/MicWave.jsx'
 
 // Stream the mic to /listen (Deepgram). Returns a stop function.
 function listen(mic, reading, book, onText) {
@@ -39,175 +41,9 @@ function listen(mic, reading, book, onText) {
   }
 }
 
-// Page-turn check: 'orb', 'decision', or 'mixed' (ORB, decision model as fallback)
-const TURN_CHECK = 'mixed'
-// With 'decision', also run 'mixed' log-only
-const SHADOW_MIXED = true
-// Save a frame sheet of each flip
-const SAVE_SHEETS = true
-// Motion % that starts a burst
-const SHEET_MOTION = 7
-// Frames before / after the peak
-const SHEET_BEFORE = 5
-const SHEET_AFTER = 5
 // Unsure ORB replies in a row (~3 s) before asking to see the book
 const SHOW_BOOK_AFTER = 6
 const NEXT_SHOT_MS = 1000 // Next page photo delay, so the hand is gone
-
-// Console badges
-const BADGE = {
-  orb: 'background:#1e6fd9;color:#fff;font-weight:bold;border-radius:3px',
-  decision: 'background:#e67e22;color:#fff;font-weight:bold;border-radius:3px',
-  sheet: 'background:#8e44ad;color:#fff;font-weight:bold;border-radius:3px',
-  mixed: 'background:#16a085;color:#fff;font-weight:bold;border-radius:3px',
-  yes: 'color:#27ae60;font-weight:bold', // turned / moving
-  no: 'color:inherit',
-  err: 'color:#e74c3c;font-weight:bold',
-}
-
-// Nonstop ORB page check: snap, POST /turn, onReply. Returns a stop function.
-// ponytail: one request at a time, no gap; add one if server load matters
-function orbLoop(video, query, onReply, name = 'ORB') {
-  let stopped = false
-  const check = () => {
-    if (!video.srcObject?.active) return // camera stopped
-    const snapAt = performance.now()
-    snap(video, ({ blob, url }) => {
-      URL.revokeObjectURL(url)
-      const sentAt = performance.now()
-      request(`/turn?${query}`, { method: 'POST', body: blob })
-        .then((reply) => onReply(reply, { blob, snapAt, sentAt, stopped }))
-        .catch((e) => console.log(`%c ${name} %c failed`, BADGE.orb, BADGE.err, e))
-        .finally(() => { if (!stopped) check() })
-    }, { maxWidth: 1400, quality: 0.8 })
-  }
-  check()
-  return () => { stopped = true }
-}
-
-const TURN_CHECKS = {
-  orb(video, query, page, goTo, onOrb) {
-    return orbLoop(video, query, ({ page: p, scores, version, times }, { blob, sentAt, stopped }) => {
-      if (!stopped) onOrb?.({ page: p, scores })
-      // per page: inliers / keypoints (good = passed the ratio test)
-      const counts = (s) => Object.entries(s).map(([k, v]) => `p${+k + 1} ${v.inliers}/${v.total} (good ${v.good})`).join(' · ')
-      const verdict = (to) => (to !== page ? `TURNED to page ${to + 1}` : 'same page')
-      const after = stopped ? ' · (after turn)' : ''
-      const via = version ? ` · via reading version ${version}` : '' // matched a saved reading photo
-      console.log(`%c ORB %c page ${page + 1} → ${verdict(p)} · ${counts(scores)} · 25 to turn${via}${after}`,
-        BADGE.orb, p !== page ? BADGE.yes : BADGE.no,
-        `| ${Math.round(blob.size / 1024)} KB |`, timing({}, times, performance.now() - sentAt))
-      if (!stopped && p !== page) goTo(p)
-    })
-  },
-
-  // Decision model on motion sheets; turns only on a sure "page_turn" (turn.py TURN_P)
-  decision(video, query, page, goTo) {
-    let stopped = false
-    let deciding = false
-    let stopSheet = () => {}
-    const sheet = () => {
-      stopSheet = frameSheet(video, ({ blob, ms }) => {
-        if (!stopped) sheet() // start the next sheet right away
-        if (deciding) return
-        deciding = true
-        const sentAt = performance.now()
-        request(`/turn/decide?${query}`, { method: 'POST', body: blob })
-          .then(({ choice, page_turn: turned, p, error, saved, times }) => {
-            const answer = error ? `error ${error}` : turned ? `PAGE TURN (p ${p}) → page ${page + 2}`
-              : choice === 'page_turn' ? `page_turn (p ${p}), below the cutoff (turn.py TURN_P): not turned` : `${choice} (p ${p})`
-            console.log(`%c DECISION %c page ${page + 1} · ${answer}${stopped ? ' · (after turn)' : ''}`,
-              BADGE.decision, error ? BADGE.err : turned ? BADGE.yes : BADGE.no,
-              `| ${saved} |`, timing({ capture: ms }, times, performance.now() - sentAt))
-            if (!stopped && turned) goTo(page + 1, 'decision')
-          })
-          .catch((e) => console.log('%c DECISION %c failed', BADGE.decision, BADGE.err, e))
-          .finally(() => { deciding = false })
-      })
-    }
-    sheet()
-    return () => { stopped = true; stopSheet() }
-  },
-}
-
-// A frame sheet around each motion peak (a flip), passed to onSheet and saved if SAVE_SHEETS
-function recordSheets(video, query, page, onSheet) {
-  const buffer = frameBuffer(video)
-  let recording = false
-  let burst = null // { max, at } of this burst
-  const stopMotion = watchMotion(video, (score) => {
-    if (score > SHEET_MOTION) {
-      if (!burst || score > burst.max) burst = { max: score, at: performance.now() }
-      return
-    }
-    if (!burst) return
-    const peak = burst // burst over
-    burst = null
-    if (recording) return
-    recording = true
-    buffer.sheet(peak.at, SHEET_BEFORE, SHEET_AFTER, ({ blob }) => {
-      onSheet?.({ blob, peak: peak.max, at: peak.at })
-      if (!SAVE_SHEETS) { recording = false; return }
-      request(`/turn/sheet?${query}&motion=${peak.max.toFixed(1)}&trigger=peak`, { method: 'POST', body: blob })
-        .then(({ saved }) => console.log(`%c SHEET %c page ${page + 1} · peak ${peak.max.toFixed(1)}% → ${saved}`,
-          BADGE.sheet, BADGE.no))
-        .catch((e) => console.log('%c SHEET %c failed', BADGE.sheet, BADGE.err, e))
-        .finally(() => { recording = false })
-    })
-  })
-  return () => { stopMotion(); buffer.stop() }
-}
-
-// Mixed method: ORB + motion sheets through fallback.js mixedStep. With goTo it turns the page;
-// without, it only logs, lingering up to MIXED_LINGER_MS after stop() for its answer.
-const MIXED_LINGER_MS = 6000
-function mixedCheck(video, query, page, goTo = null, onOrb = null) {
-  let state = START
-  let stopped = false // lingering for an answer
-  let finished = false
-  let linger = null
-  let orbPage = page + 1 // ORB's latest page
-  const say = (msg, style = BADGE.no) => console.log(`%c MIXED %c page ${page + 1} · ${msg}${stopped ? ' · (after turn)' : ''}`,
-    BADGE.mixed, style)
-  function finish() {
-    if (finished) return
-    finished = true
-    clearTimeout(linger)
-    stopOrb()
-  }
-  function feed(event) {
-    const r = mixedStep(state, event)
-    state = r.state
-    if (r.log) say(r.log, r.action?.done ? BADGE.yes : BADGE.no)
-    if (goTo && !stopped && r.action?.done) goTo(r.action.done === 'orb' ? orbPage : page + 1, r.action.done)
-    if (r.action?.decide) {
-      request(`/turn/decide?${query}`, { method: 'POST', body: r.action.decide.blob })
-        .then(({ choice, page_turn: turned, p, error }) => feed({ type: 'decision', turned, choice, p, error }))
-        .catch((e) => feed({ type: 'decision', turned: false, error: e.message }))
-    }
-    if (stopped && (state.done || event.type === 'decision')) finish()
-  }
-  const stopOrb = orbLoop(video, query, ({ page: p, scores, version }, { snapAt }) => {
-    if (finished) return
-    if (!stopped) onOrb?.({ page: p, scores })
-    if (version) say(`ORB matched page ${p + 1} via reading version ${version}`)
-    if (p !== page) orbPage = p
-    feed({ type: 'orb', next: p !== page, current: scores[page]?.inliers ?? 0, at: snapAt })
-  }, 'MIXED ORB')
-  return {
-    onSheet: ({ blob, peak, at }) => feed({ type: 'sheet', blob, peak, at }),
-    stop() {
-      if (stopped) return
-      stopped = true
-      if (goTo || state.done) return finish()
-      linger = setTimeout(() => {
-        const n = state.candidates.length
-        say(`no answer within ${MIXED_LINGER_MS / 1000} s (${n} candidate sheet${n === 1 ? '' : 's'}, ORB unsure ${state.unsure}/${FALLBACK_AFTER}${state.deciding ? ', model still deciding' : ''})`)
-        finish()
-      }, MIXED_LINGER_MS)
-    },
-  }
-}
 
 const constraints = { video: { facingMode: 'user', width: { ideal: 4032 }, height: { ideal: 3024 } }, audio: { echoCancellation: true, noiseSuppression: true } }
 // startPage: the page to open on (from Home)
@@ -222,6 +58,8 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   const lineRef = useRef(null)
   const tracking = useRef(null) // the child line being matched, or null
   const heard = useRef('')
+  const gap = useRef(false) // line just read, next one not tracked yet
+  const held = useRef('') // speech in that gap, replayed on the next line
   const pageDone = useRef(null)
   const lineDoneRef = useRef(null)
   const [turnWait, setTurnWait] = useState(false) // waiting for the real page turn
@@ -230,7 +68,10 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   const asked = useRef([])
   const [question, setQuestion] = useState(null)
   const [askBook, setAskBook] = useState(false)
+  const [mic, setMic] = useState(null) // mic track, for the reader's waveform
+  const [cheer, setCheer] = useState(false) // reader waveform bounces after a read line
   const [showText, setShowText] = useState(false)
+  const [showCam, setShowCam] = useState(true) // camera view; the camera keeps running for page turns either way
   const [paused, setPaused] = useState(false)
   const pausedRef = useRef(false)
   useEffect(() => { pausedRef.current = paused }, [paused])
@@ -239,7 +80,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   // Track the reading progress.
   function onText(text, final) {
     const ws = wordSound.current
-    if (ws && !ws.narrated && !pausedRef.current && words(text).includes(ws.word)) {
+    if (ws && !ws.narrated && !pausedRef.current && words(text).some((w) => sameWord(ws.word, w))) {
       wordSound.current = null
       playEffect(ws.sound, `said "${ws.word}"`)
     }
@@ -250,18 +91,33 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       if (said.length >= 2) askQuestion({ ...pageDone.current, unmatched: said.join(' ') })
       return
     }
-    if (!tracking.current) return
+    if (!tracking.current) {
+      if (gap.current) held.current += ` ${text}`
+      return
+    }
     heard.current += ` ${text}`
-    const { variants: lineVariants, line, pageText, img } = tracking.current
+    const { variants: lineVariants, line, pageText, img, ahead, next } = tracking.current
     const result = isRead(lineVariants, heard.current)
-    const extra = isRead(lineVariants, text).unmatched
-    console.log('[track]', result.read ? 'read' : 'not yet', `${Math.round(result.share * 100)}%`,
+    // talk = 2+ words before or after the line in this final, not the next lines; words inside it are mishearings
+    const extra = talkIn(lineVariants, next, text)
+    // read ahead: one of the next two reader lines was read instead
+    const jump = result.read ? null : ahead.find((a) => isRead(a.variants, heard.current).read)
+    console.log('[track]', result.read ? `read (${result.how})` : 'not yet', `${Math.round(result.share * 100)}%`,
       result.matches.map((m) => (m.book === m.heard ? m.book : `${m.book}~${m.heard}`)).join(' '),
-      ' | not the line:', extra.join(' '))
-    if (extra.length >= 2) askQuestion({ line, pageText, img, unmatched: extra.join(' ') })
-    if (!result.read) return
+      ' | not the line:', result.unmatched.join(' '), ' | talk:', extra.join(' '),
+      jump ? `| jumped to line ${jump.at + 1}` : '')
+    if (extra.length) askQuestion({ line, pageText, img, unmatched: extra.join(' ') })
+    if (!result.read && !jump) return
+    // line read without its keyword heard (e.g. 50% + last two words): play the effect now
+    const pending = wordSound.current
+    if (result.read && pending && !pending.narrated) {
+      wordSound.current = null
+      playEffect(pending.sound, `line read, "${pending.word}" not heard`)
+    }
     tracking.current = null
-    lineDoneRef.current()
+    gap.current = true
+    setCheer(true)
+    setTimeout(() => { setCheer(false); lineDoneRef.current(jump?.at) }, 700)
   }
 
   // Follow-up question, in the background
@@ -285,8 +141,8 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       .finally(() => { asking.current = false })
   }
 
-  const load = () => getJson(`/books/${id}`)
-    .then((book) => Object.entries(book[0].Book.Pages).map(([key, p]) => ({ ...p, key })))
+  const load = () => getBook(id)
+    .then((book) => Object.entries(book.Pages).map(([key, p]) => ({ ...p, key })))
   useEffect(() => {
     load().then((ps) => { setPages(ps); setIndex((i) => Math.min(i, ps.length - 1)) }).catch((e) => setError(e.message))
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -318,7 +174,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     const stopCamera = startCamera(
       videoRef.current,
       constraints,
-      (s) => { setCamStatus(''), stopListening = listen(s.getAudioTracks()[0], reading.current, id, onText) },
+      (s) => { setCamStatus(''); setMic(s.getAudioTracks()[0]); stopListening = listen(s.getAudioTracks()[0], reading.current, id, onText) },
       (e) => { setCamStatus(`Camera/mic unavailable: ${e.name}`); console.log('[mic] failed:', e) },
     )
     return () => {
@@ -329,26 +185,32 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
 
   const page = pages?.[index]
   const current = page?.text[line]
+  const pageText = page?.text.map((l) => l.Dialogue).join('\n') ?? ''
   const lastLine = !page || line >= page.text.length - 1
   const atEnd = pages && index === pages.length - 1 && lastLine
-  // Voice row: one orb per voice, with its characters
+  // Voice row: one agent per voice, with its characters
   const agents = Object.entries(cast).reduce((list, [name, voice]) => {
-    if (!voice || name === 'Onomatopoeia' || !orbOf(voice)) return list
+    if (!voice || name === 'Onomatopoeia' || !agentOf(voice)) return list
     const at = list.find((a) => a.voice === voice)
     if (at) at.names.push(name)
-    else list.push({ voice, orb: orbOf(voice), names: [name] })
+    else list.push({ voice, agent: agentOf(voice), names: [name] })
     return list
   }, [])
   const speaking = !turnWait && !finished ? voiceOf(current) : ''
+  // reader's turn: the voice that just spoke looks down at the reader's waveform
+  const handFrom = current && !voiceOf(current) && !turnWait && !finished ? voiceOf(page.text[line - 1]) : ''
 
-  // Next line, or wait for the page turn
-  function lineDone() {
-    if (lastLine) pageDone.current = { line: current?.Dialogue ?? '', pageText: page.text.map((l) => l.Dialogue).join('\n'), img: page.img }
-    if (atEnd) return setFinished(true)
-    if (lastLine) return setTurnWait(true)
-    setLine(line + 1)
+  // Line `at` (default: this one) is done: next line, or wait for the page turn
+  function lineDone(at = line) {
+    const last = !page || at >= page.text.length - 1
+    if (last) gap.current = false // page end: speech in the cheer is not the next page
+    if (last) pageDone.current = { line: page.text[at]?.Dialogue ?? '', pageText, img: page.img }
+    if (last && index === pages.length - 1) return setFinished(true)
+    if (last) return setTurnWait(true)
+    setLine(at + 1)
   }
   function prev() {
+    gap.current = false
     setLine(line - 1)
     setTurnWait(false)
     setFinished(false)
@@ -356,21 +218,15 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   }
   function skipLine() {
     tracking.current = null
+    gap.current = false
     narrator.onended = narrator.onerror = null
     narrator.pause()
     lineDone()
   }
 
-  function toggleFlag() {
-    const at = index
-    const set = (flagged) => setPages((ps) => ps.map((p, i) => (i === at ? { ...p, flagged } : p)))
-    const flagged = !page.flagged
-    set(flagged)
-    request(`/books/${id}/pages/${page.key}/flag`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flagged }),
-    }).catch((e) => { console.log('[flag] failed:', e); set(!flagged) })
-  }
+
   function goPage(i) {
+    gap.current = false
     setIndex(i)
     setLine(0)
     setFinished(false)
@@ -406,9 +262,22 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   // New line: match only the reader's lines
   useEffect(() => {
     heard.current = ''
+    const upcoming = page?.text.map((l, at) => ({ at, l })).filter(({ at, l }) => at > line && !voiceOf(l)).slice(0, 3) ?? []
     tracking.current = current && !voiceOf(current)
-      ? { variants: variants(current.Dialogue), line: current.Dialogue, pageText: page.text.map((l) => l.Dialogue).join('\n'), img: page.img }
+      ? {
+          variants: variants(current.Dialogue), line: current.Dialogue, pageText, img: page.img,
+          // ponytail: look-ahead only to 4+ word lines, so a short "he said." can't jump by accident
+          ahead: upcoming.slice(0, 2)
+            .filter(({ l }) => words(l.Dialogue).length >= 4).map(({ at, l }) => ({ at, variants: variants(l.Dialogue) })),
+          // next lines as one text, short ones too: reading them is not talk
+          next: variants(upcoming.map(({ l }) => l.Dialogue).join(' ')),
+        }
       : null
+    // speech heard while the last line's cheer played: replay it on this line (dropped for a narrated line or a page end)
+    const said = gap.current ? held.current.trim() : ''
+    gap.current = false
+    held.current = ''
+    if (said && tracking.current) onText(said, true)
   }, [current])
 
   // New page: clear its question state
@@ -443,12 +312,8 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       unsure = p !== index || (scores[index]?.inliers ?? 0) >= ORB_SURE ? 0 : unsure + 1
       setAskBook(unsure >= SHOW_BOOK_AFTER)
     }
-    const mixed = TURN_CHECK === 'mixed' ? mixedCheck(video, query, index, goTo, onOrb)
-      : SHADOW_MIXED && TURN_CHECK === 'decision' ? mixedCheck(video, query, index, null, onOrb) : null
-    const stopCheck = TURN_CHECK === 'mixed' ? () => {} : TURN_CHECKS[TURN_CHECK](video, query, index, goTo, onOrb)
-    const stopSheets = (SAVE_SHEETS && TURN_CHECK !== 'decision') || mixed
-      ? recordSheets(video, query, index, mixed?.onSheet) : () => {}
-    return () => { stopCheck(); stopSheets(); mixed?.stop(); setAskBook(false) }
+    const stopTurn = watchTurn(video, query, index, goTo, onOrb)
+    return () => { stopTurn(); setAskBook(false) }
   }, [paused, turnWait, index, id])
 
   // Sound effects, in the modes picked in the Sounds menu (sounds.js)
@@ -492,7 +357,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   function playQuestion() {
     const audio = questionAudio.current
     audio.currentTime = 0
-    audio.play().catch((e) => { if (e.name !== 'AbortError') console.log('[tts] play failed:', e) })
+    play(audio)
   }
 
   // Generate the next page's narration while this page is read
@@ -503,15 +368,12 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     }
   }, [index, pages])
 
-  function playNarrator() {
-    narrator.play().catch((e) => { if (e.name !== 'AbortError') console.log('[tts] play failed:', e) })
-  }
   // Read voiced lines aloud, then move on
   useEffect(() => {
     if (!voiceOf(current)) return
     narrator.src = ttsUrl(current.Dialogue, voiceOf(current))
     narrator.onended = narrator.onerror = () => lineDoneRef.current()
-    if (!pausedRef.current) playNarrator()
+    if (!pausedRef.current) play(narrator)
     return () => {
       narrator.onended = narrator.onerror = null
       narrator.pause()
@@ -520,12 +382,15 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
 
   // Voiced line's progress bar, set each frame without a re-render
   const barRef = useRef(null)
+  const castRef = useRef(null) // voice row: gets --open for the speaking mouth
   useEffect(() => {
     if (!voiceOf(current)) return
     let frame
     const tick = () => {
       const { currentTime: t, duration: d, ended } = narrator
-      if (barRef.current) barRef.current.value = ended || !Number.isFinite(d) || !d ? 0 : t / d
+      const p = ended || !Number.isFinite(d) || !d ? 0 : t / d
+      if (barRef.current) barRef.current.value = p
+      castRef.current?.style.setProperty('--open', mouthOpen(p).toFixed(3))
       const ws = wordSound.current
       if (ws?.narrated && Number.isFinite(d) && d && t / d >= ws.at) {
         wordSound.current = null
@@ -541,7 +406,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   useEffect(() => {
     if (!voiceOf(current)) return
     if (paused) narrator.pause()
-    else if (!narrator.ended) playNarrator()
+    else if (!narrator.ended) play(narrator)
   }, [paused]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { lineRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [current, showText])
@@ -552,22 +417,6 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
         <button type="button" className="btn btn-outline-light" onClick={leave}>To Library</button>
         <h1 className="h3 mb-0">Page {index + 1}</h1>
         <div className="reader-head-end">
-          <details className="reader-sounds">
-            <summary>Sounds</summary>
-            <div className="reader-sounds-menu">
-              <label className="form-check"><input className="form-check-input" type="checkbox" checked={modes.setting}
-                onChange={(e) => setModes({ ...modes, setting: e.target.checked })} /> Page background</label>
-              <fieldset>
-                <legend>Line effects</legend>
-                {[['off', 'Off'], ['line', 'When the line starts'], ['word', 'On the word']].map(([v, label]) => (
-                  <label className="form-check" key={v}><input className="form-check-input" type="radio" name="sfx-effects"
-                    checked={modes.effects === v} onChange={() => setModes({ ...modes, effects: v })} /> {label}</label>
-                ))}
-              </fieldset>
-              <label className="form-check"><input className="form-check-input" type="checkbox" checked={modes.cues}
-                onChange={(e) => setModes({ ...modes, cues: e.target.checked })} /> Cues (turn, end, see the book)</label>
-            </div>
-          </details>
           <div className="form-check form-switch mb-0">
             <input className="form-check-input" type="checkbox" role="switch" id="show-text"
               checked={showText} onChange={(e) => setShowText(e.target.checked)} />
@@ -576,9 +425,30 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
           {showText && page && (
             <button type="button" className="btn btn-sm btn-outline-light" onClick={openEdit}>Edit</button>
           )}
-          <button type="button" className={`reader-flag${page?.flagged ? ' on' : ''}`} disabled={!page}
-            aria-pressed={!!page?.flagged} aria-label={page?.flagged ? 'Unflag this page' : 'Flag this page'}
-            title={page?.flagged ? 'Flagged for fixing' : 'Flag this page for fixing'} onClick={toggleFlag}>{FlagIcon}</button>
+          <details className="reader-settings">
+            <summary aria-label="Settings" title="Settings">{SettingsIcon}</summary>
+            <div className="reader-settings-menu">
+              <div className="form-check form-switch">
+                <input className="form-check-input" type="checkbox" role="switch" id="show-cam"
+                  checked={showCam} onChange={(e) => setShowCam(e.target.checked)} />
+                <label className="form-check-label" htmlFor="show-cam">Camera view</label>
+              </div>
+              <fieldset>
+                <legend>Sounds</legend>
+                <label className="form-check"><input className="form-check-input" type="checkbox" checked={modes.setting}
+                  onChange={(e) => setModes({ ...modes, setting: e.target.checked })} /> Page background</label>
+                <fieldset>
+                  <legend>Line effects</legend>
+                  {[['off', 'Off'], ['line', 'When the line starts'], ['word', 'On the word']].map(([v, label]) => (
+                    <label className="form-check" key={v}><input className="form-check-input" type="radio" name="sfx-effects"
+                      checked={modes.effects === v} onChange={() => setModes({ ...modes, effects: v })} /> {label}</label>
+                  ))}
+                </fieldset>
+                <label className="form-check"><input className="form-check-input" type="checkbox" checked={modes.cues}
+                  onChange={(e) => setModes({ ...modes, cues: e.target.checked })} /> Cues (turn, end, see the book)</label>
+              </fieldset>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -607,10 +477,10 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
         {agents.length > 0 && (
           <div className="reader-cast-wrap">
             {askBook && <p className="reader-cast-bubble" role="status">We want to see the book too!</p>}
-            <div className={`reader-cast${askBook ? ' looking' : ''}`}>
-              {agents.map(({ voice, orb, names }) => (
-                <div key={voice} className={`reader-cast-item${speaking === voice ? ' speaking' : ''}`}>
-                  <Orb orb={orb} size={56} label={false} />
+            <div ref={castRef} className={`reader-cast${askBook ? ' looking' : ''}${cheer ? ' cheer' : ''}`}>
+              {agents.map(({ voice, agent, names }) => (
+                <div key={voice} className={`reader-cast-item${speaking === voice ? ` speaking${paused ? '' : ' talking'}` : ''}${handFrom === voice ? ' handing' : ''}`}>
+                  <VoiceAgent agent={agent} size={76} label={false} />
                   <span className="reader-cast-name">{names.join(', ')}</span>
                 </div>
               ))}
@@ -630,7 +500,9 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
                 {page.text[line + 1] && !voiceOf(page.text[line + 1]) && <p className="reader-cue-note">Your line is coming up.</p>}
                 <progress ref={barRef} className="reader-tts" max={1} value={0} aria-label={`${current.Character} speaking`} />
               </>
-            ) : <span className="reader-mic" aria-label="Your turn to read">{MicIcon}</span>}
+            ) : (
+              <MicWave track={mic} className={cheer ? 'cheer' : ''} />
+            )}
           </div>
         )}
         {finished && <button type="button" className="btn btn-primary" onClick={leave}>Back to Library</button>}
@@ -647,7 +519,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
         </div>
       )}
 
-      <div className="reader-cam">
+      <div className={`reader-cam${showCam ? '' : ' hidden'}`} aria-hidden={!showCam}>
         <video ref={videoRef} autoPlay playsInline muted />
         {camStatus && <span>{camStatus}</span>}
       </div>
