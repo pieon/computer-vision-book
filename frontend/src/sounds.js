@@ -9,15 +9,25 @@ export function saveModes(modes) {
   try { localStorage.setItem('soundModes', JSON.stringify(modes)) } catch { /* private mode: not remembered */ }
 }
 
-// Target loudness (RMS) per kind; voices are about 0.2. Tune by ear.
-const EFFECT = 0.1 // about half the voice
-const LOOP = 0.03 // about a seventh of the voice
-const LOOP_DUCKED = 0.01 // while the child reads: quieter for them and the mic
-const MAX_BOOST = 12 // cap, so hiss isn't boosted
-const FADE = 0.5 // s
+const EFFECT = 0.02
+const LOOP = 0.01
+const LOOP_DUCKED = 0.01
+const MAX_BOOST = 12
+const FADE = 0.5
 
 const ctx = new (window.AudioContext || window.webkitAudioContext)()
 export const unlockSounds = () => ctx.resume().catch(() => {})
+
+// Mix bus: effects and loops → master → compressor → speakers. Tune by ear.
+// The narrator stays a plain <audio>: routed in with createMediaElementSource, Safari cut each line's first syllable.
+const comp = ctx.createDynamicsCompressor()
+comp.threshold.value = -18 // dB where squashing starts
+comp.knee.value = 12
+comp.ratio.value = 4 // keep moderate: higher lifts quiet tails into the mic
+comp.attack.value = 0.005
+comp.release.value = 0.25
+const master = ctx.createGain()
+master.connect(comp).connect(ctx.destination)
 
 // Live mic loudness (RMS of the latest ~20 ms) for the reader's waveform. Not connected to the speakers.
 export function micMeter(track) {
@@ -74,7 +84,7 @@ function loudness(buffer) {
 function start(sound, target, loop, fadeIn = false) {
   const gain = ctx.createGain()
   gain.gain.value = 0
-  gain.connect(ctx.destination)
+  gain.connect(master)
   return load(sound).then((buffer) => {
     const { rms, peak } = loudness(buffer)
     const full = Math.min(MAX_BOOST, target / rms, 1 / peak)

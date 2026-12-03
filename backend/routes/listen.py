@@ -22,14 +22,14 @@ async def listen(ws: WebSocket):
         while True:
             yield await ws.receive_bytes()
 
-    reading = ws.query_params.get("reading", "")
+    reading_id = ws.query_params.get("reading", "")
     book_id = ws.query_params.get("book", "")
     doc = books.find_one({"_id": book_id}, {"book": 1}) if re.match(BOOK_ID, book_id) else None
     terms = book_keyterms(doc) if doc else []
-    reading_log.log(reading, "keyterms", ", ".join(terms))
+    reading_log.log(reading_id, "keyterms", ", ".join(terms))
 
     def on_text(text, final):
-        reading_log.log(reading, f"deepgram {'final' if final else 'interim'}", text)
+        reading_log.log(reading_id, f"deepgram {'final' if final else 'interim'}", text)
         return ws.send_json({"transcript": text, "final": final})
 
     try:

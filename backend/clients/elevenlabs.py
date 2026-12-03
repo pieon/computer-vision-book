@@ -2,9 +2,11 @@
 On with SOUND_SOURCE=elevenlabs; needs ELEVENLABS. MP3s are cached in output/sfx/ by a hash of the prompt.
 Also speech for the voice agents routes/tts.py maps to ElevenLabs (clip), cached in output/tts/el/."""
 import hashlib
+import io
 import os
 import re
 import threading
+import wave
 
 from elevenlabs.client import ElevenLabs
 
@@ -12,7 +14,7 @@ from backend.config import ROOT  # also loads .env
 
 FILE_DIR = os.path.join(ROOT, "output", "sfx") # shared with Freesound
 TTS_DIR = os.path.join(ROOT, "output", "tts", "el")
-MODEL_TTS = "eleven_flash_v2_5"
+MODEL_TTS = "eleven_v4_turbo"
 ID = re.compile(r"^el[0-9a-f]{12}$")
 # added to every prompt
 TAIL = {"loop": " Soft, calm ambience for a gentle children's story. No voices, no speech, no music.",
@@ -71,7 +73,7 @@ def _connect():
 def clip_path(text, voice_id):
     """Where the speech clip of `text` (stripped) in ElevenLabs voice `voice_id` is cached."""
     key = hashlib.sha256(f"{MODEL_TTS}|{voice_id}|{text.strip()}".encode()).hexdigest()
-    return os.path.join(TTS_DIR, key[:2], key + ".mp3")
+    return os.path.join(TTS_DIR, key[:2], key + ".wav")
 
 
 def clip(text, voice_id):
@@ -80,8 +82,15 @@ def clip(text, voice_id):
     if not os.path.exists(path):
         with _slots:  # shares the plan's limit with sound generation
             audio = _connect().text_to_speech.convert(voice_id=voice_id, text=text.strip(), model_id=MODEL_TTS,
-                                                      output_format="mp3_44100_128")
-            data = b"".join(audio)
+                                                      output_format="pcm_24000")  # WAV, so routes/tts.py can check it isn't silent
+            pcm = b"".join(audio)
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:  # 16-bit mono, as vertex.speak
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(24000)
+            w.writeframes(pcm)
+        data = buf.getvalue()
         os.makedirs(os.path.dirname(path), exist_ok=True)
         part = f"{path}.{threading.get_ident()}.part"
         with open(part, "wb") as f:

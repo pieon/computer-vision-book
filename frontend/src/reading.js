@@ -152,3 +152,19 @@ export function talkIn(lineVariants, nextVariants, text) {
   const spill = after.length && nextVariants.length ? isRead(nextVariants, after.join(' ')).outside : null
   return [before, ...(spill ? [spill.before, spill.after] : [after])].filter((side) => side.length >= 2).flat()
 }
+
+// Sound lines (Onomatopoeia): Deepgram writes "rump" or "humph" for "RrrrUUUUmph", so one loosely similar word is enough.
+// Loosely similar, after shortening repeated letters: the same word (sameWord), the same first consonant sound
+// (a vowel start is always "A", so not that), or at most half the letters off.
+const squash = (w) => w.replace(/(.)\1+/g, '$1') // "rrrruuuumph" -> "rumph"
+function looseWord(book, heard) {
+  const a = squash(book), b = squash(heard)
+  if (!a || !b) return false
+  const first = sound(a)?.[0]
+  return sameWord(a, b) || (!!first && first !== 'A' && first === sound(b)?.[0])
+    || distance(a, b) <= Math.floor(Math.max(a.length, b.length) / 2)
+}
+export function soundRead(line, heard) {
+  const book = words(line)
+  return words(heard).some((h) => book.some((w) => looseWord(w, h)))
+}
