@@ -1,7 +1,10 @@
 """ElevenLabs checks, no network. Run: python -m backend.clients.test_elevenlabs"""
+import array
 import json
+import math
 import os
 import tempfile
+import wave
 
 from backend.clients import bedrock_gpt, elevenlabs
 from backend.pipeline.book import sounds
@@ -58,6 +61,60 @@ def test_page_path(fake):
     assert sounds.source().__name__.endswith("freesound")
 
 
+class FakeSpeech:
+    """text_to_speech: plays the given PCM replies in turn (16-bit, 24 kHz)."""
+    def __init__(self, *replies):
+        self.replies, self.calls = list(replies), []
+
+    def convert(self, voice_id, **kw):
+        self.calls.append({"voice_id": voice_id, **kw})
+        return iter([self.replies.pop(0)])
+
+
+SILENT = array.array("h", [0] * 2400).tobytes()
+TONE = array.array("h", [int(8000 * math.sin(i / 5)) for i in range(2400)]).tobytes()
+
+
+def test_speech():
+    from backend.routes import tts
+    elevenlabs.TTS_DIR = tempfile.mkdtemp()
+    fake = FakeSpeech(TONE)
+    elevenlabs._client = type("C", (), {"text_to_speech": fake})()
+    path = elevenlabs.clip(" Hello there. ", "vid123")
+    with wave.open(path) as w:
+        assert path.endswith(".wav") and w.getframerate() == 24000 and w.readframes(2400) == TONE
+    assert fake.calls == [{"voice_id": "vid123", "text": "Hello there.", "model_id": elevenlabs.MODEL_TTS,
+                           "output_format": "pcm_24000"}]
+    assert elevenlabs.clip("Hello there.", "vid123") == path and len(fake.calls) == 1  # cached
+    tts.ELEVEN["umbriel"] = "vid123"
+    try:
+        assert tts.clip_path("Hello there.", "Umbriel") == path
+        assert tts.clip_path("Hello there.", "Puck") != path  # not mapped: Vertex
+        assert tts.loudness(path) > tts.QUIET_DB
+        # silent, then audio: made again, the audio kept
+        fake = FakeSpeech(SILENT, TONE)
+        elevenlabs._client = type("C", (), {"text_to_speech": fake})()
+        again = tts.clip("Silent once.", "Umbriel")
+        assert len(fake.calls) == 2 and tts.loudness(again) > tts.QUIET_DB
+        assert tts.clip("Silent once.", "Umbriel") == again and len(fake.calls) == 2  # cached, not checked again
+        # silent twice: an error, nothing kept
+        fake = FakeSpeech(SILENT, SILENT)
+        elevenlabs._client = type("C", (), {"text_to_speech": fake})()
+        try:
+            tts.clip("Always silent.", "Umbriel")
+            assert False, "should raise"
+        except RuntimeError:
+            pass
+        assert len(fake.calls) == 2 and not os.path.exists(tts.clip_path("Always silent.", "Umbriel"))
+        # redo: the clip is dropped, a second redo is fine
+        tts.redo("Silent once.", "Umbriel")
+        assert not os.path.exists(again)
+        tts.redo("Silent once.", "Umbriel")
+    finally:
+        del tts.ELEVEN["umbriel"]
+
+
 if __name__ == "__main__":
     test_page_path(test_generate())
+    test_speech()
     print("ok elevenlabs")

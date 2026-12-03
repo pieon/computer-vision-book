@@ -11,11 +11,11 @@ from pydantic import BaseModel, Field, StringConstraints
 from backend.config import IMG_DIR
 from backend.db import BOOK_ID, books, deleted, lock
 from backend.pipeline.book.book_builder import book_json, cover_title, page_key
-from backend.clients import elevenlabs, freesound, vertex
+from backend.clients import elevenlabs, freesound
 from backend.pipeline.book.sounds import pick_later, voiced_lines
 from backend.routes.scan import version_paths
 from backend.routes.sounds import CUES
-from backend.routes.tts import VOICES
+from backend.routes.tts import VOICES, clip_path
 
 router = APIRouter()
 
@@ -86,7 +86,7 @@ def scan_progress(book_id: str = Path(pattern=BOOK_ID), n: str = Query(pattern=r
         page = pages.get(page_key(i))
         lines = voiced_lines(page["text"]) if page else []
         out[i] = {"text": bool(page), "sounds": bool(page) and "sounds" in page,
-                  "voice": [sum(os.path.exists(vertex.clip_path(t)) for t in lines), len(lines)]}
+                  "voice": [sum(os.path.exists(clip_path(t)) for t in lines), len(lines)]}
     return out
 
 
@@ -213,12 +213,12 @@ def _drop_files(book_id, doc):
         hit = freesound.cache.find_one({"_id": f"effect|{cue}"}) or {}
         sounds -= {c["id"] for c in (hit.get("candidates") or [])[:1]}
     paths = [os.path.join(elevenlabs.FILE_DIR, f"{s}.mp3") for s in sounds]
-    paths += [vertex.clip_path(t, v) for t in lines if t for v in VOICES.values()]
+    paths += [clip_path(t, v) for t in lines if t for v in VOICES.values()]
     removed = {"sfx": 0, "tts": 0}
     for path in paths:
         try:
             os.remove(path)
-            removed["sfx" if path.endswith(".mp3") else "tts"] += 1
+            removed["sfx" if path.startswith(elevenlabs.FILE_DIR) else "tts"] += 1
         except FileNotFoundError:
             pass
     print(f"book {book_id}: removed {removed['sfx']} sounds, {removed['tts']} voice clips", flush=True)

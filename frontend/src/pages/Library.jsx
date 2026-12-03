@@ -8,7 +8,6 @@ import Book from './Book.jsx'
 import BookEditor from './BookEditor.jsx'
 import Cast from './Cast.jsx'
 import PageList from './PageList.jsx'
-import CropPhotos from './CropPhotos.jsx'
 import Scanner from './Scanner.jsx'
 
 function BookJson({ id, onBack }) {
@@ -55,7 +54,6 @@ export default function Library({ onHome, onLibrary, onScan, resume }) {
   const [readId, setReadId] = useState(resume?.id ?? null)
   const [cast, setCast] = useState(resume?.cast ?? null) // picked in Cast
   const [startPage, setStartPage] = useState(resume?.page ?? 0)
-  const [marking, setMarking] = useState(null) // photos to mark after reading
   const [pagesOf, setPagesOf] = useState(null) // book open in Edit Book
   const [editing, setEditing] = useState(null) // page open in the line editor
   const [adding, setAdding] = useState(null) // scanning more pages onto a book
@@ -95,10 +93,8 @@ export default function Library({ onHome, onLibrary, onScan, resume }) {
   // the library stays mounted, so Back doesn't reload
   if (openId) return <BookJson id={openId} onBack={() => setOpenId(null)} />
   if (readId && !cast) return <Cast id={readId} onStart={setCast} onBack={() => setReadId(null)} />
-  if (marking) return <CropPhotos id={marking.id} shots={marking.shots} onDone={() => setMarking(null)} />
   if (readId) {
-    return <Book id={readId} cast={cast} startPage={startPage} onBack={(shots) => {
-      if (shots?.length) setMarking({ id: readId, shots })
+    return <Book id={readId} cast={cast} startPage={startPage} onBack={() => {
       setReadId(null)
       setCast(null)
       setStartPage(0)

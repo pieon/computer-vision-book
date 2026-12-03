@@ -4,10 +4,11 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from backend.clients import bedrock_gpt, elevenlabs, freesound, vertex
+from backend.clients import bedrock_gpt, elevenlabs, freesound
 from backend.config import IMG_DIR
 from backend.db import books, deleted, lock
 from backend.pipeline.ocr import jpeg_data_url
+from backend.routes import tts
 
 NONE = {"setting": None, "lines": {}}
 SEED = 7 # same page, same seed: usually the same picks
@@ -190,11 +191,11 @@ def voiced_lines(text):
 
 
 def voice_page(text):
-    """Make the clips of a page's narrator lines in the default voice (vertex.clip caches them)."""
+    """Make the clips of a page's narrator lines in the default voice (tts.clip caches them)."""
     def one(line):
         with _voicing:
             try:
-                vertex.clip(line)
+                tts.clip(line)
             except Exception as e:  # made on demand while reading instead
                 print(f"  voice: {line[:40]!r} failed: {e!r}", flush=True)
     lines = voiced_lines(text)

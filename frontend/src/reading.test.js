@@ -1,6 +1,6 @@
 // Self-check for the reading tracker's matcher. Run: node src/reading.test.js (prints "ok", or throws on a failure)
 import assert from 'node:assert/strict'
-import { isRead, readWords, talkIn, variants } from './reading.js'
+import { isRead, readWords, soundRead, talkIn, variants } from './reading.js'
 
 const read = (line, heard) => isRead(variants(line), heard).read
 
@@ -86,4 +86,18 @@ assert.deepEqual(said('Then he saw a huge stack', 'then he saw'), [0, 1, 2])
 assert.deepEqual(said('"Pockets?" said Corduroy to himself.', 'buckets said corduroy to himself'), [0, 1, 2, 3, 4], 'mishearing by sound')
 assert.deepEqual(said('Then he saw a huge stack', 'then he a stack'), [0, 1, 3, 5], 'skipped words stay unlit')
 assert.deepEqual(said('The bag—the very bag Corduroy had discovered!', 'the bag the very'), [0, 1, 2], 'dash joins words as words() does')
+// soundRead: a sound line passes on one loosely similar word, not on unrelated ones
+const sounds = {
+  'RrrrUUUUUUUUUUUUmph!': [['rump', 'rumph', 'harrumph', 'humph', 'room'], ['um', 'the', 'and', 'yes']],
+  'Woof! Woof!': [['woo', 'wolf', 'woof', 'roof'], ['who', 'what', 'the', 'i']],
+  'Achoo!': [['achoo', 'ah', 'choo', 'ouch'], ['chew', 'a', 'the']],
+  'Zzzzz.': [['z', 'zee', 'zzz'], ['buzz', 'is', 'the']],
+  'Bang! Crash!': [['bang', 'bank', 'crash', 'cash', 'boom'], ['the', 'i']],
+}
+for (const [line, [pass, fail]] of Object.entries(sounds)) {
+  for (const h of pass) assert.ok(soundRead(line, h), `${line} passes on "${h}"`)
+  for (const h of fail) assert.ok(!soundRead(line, h), `${line} fails on "${h}"`)
+}
+assert.ok(soundRead('Woof! Woof!', 'what was that woo'), 'one word in a longer final is enough')
+assert.ok(!read('Woof! Woof!', 'woof'), 'ordinary matching stays strict: half a line')
 console.log('ok')

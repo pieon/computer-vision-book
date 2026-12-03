@@ -5,7 +5,7 @@ import tempfile
 from backend.clients import elevenlabs, vertex
 from backend.db import books
 from backend.routes.books import delete_book
-from backend.routes.tts import VOICES
+from backend.routes.tts import VOICES, clip_path
 
 A, B = "zz-del-a", "zz-del-b"
 CUE = elevenlabs.sound_id("page turn", "effect")  # a reader cue: kept even if a deleted book used it
@@ -24,7 +24,7 @@ def touch(path):
 
 def test_delete_files():
     elevenlabs.FILE_DIR = tempfile.mkdtemp()
-    vertex.CACHE_DIR = tempfile.mkdtemp()
+    vertex.CACHE_DIR = elevenlabs.TTS_DIR = tempfile.mkdtemp()
     sfx = lambda s: os.path.join(elevenlabs.FILE_DIR, f"{s}.mp3")
     books.insert_one({"_id": A, **book(["Only in A.", "The End."], ["elaaaaaaaaaaaa", 111, CUE])})
     books.insert_one({"_id": B, **book(["Only in B.", "The End."], ["elbbbbbbbbbbbb", 111])})
@@ -33,13 +33,13 @@ def test_delete_files():
             touch(sfx(s))
         for t in ["Only in A.", "The End.", "Only in B."]:
             for v in VOICES.values():
-                touch(vertex.clip_path(t, v))
+                touch(clip_path(t, v))
         delete_book(A)
         assert not os.path.exists(sfx("elaaaaaaaaaaaa"))  # A's own sound
-        assert all(not os.path.exists(vertex.clip_path("Only in A.", v)) for v in VOICES.values())  # every voice
+        assert all(not os.path.exists(clip_path("Only in A.", v)) for v in VOICES.values())  # every voice
         assert os.path.exists(sfx(111)) and os.path.exists(sfx("elbbbbbbbbbbbb"))  # shared with B / B's own
         assert os.path.exists(sfx(CUE))  # a cue sound
-        assert all(os.path.exists(vertex.clip_path(t, v)) for t in ["The End.", "Only in B."] for v in VOICES.values())
+        assert all(os.path.exists(clip_path(t, v)) for t in ["The End.", "Only in B."] for v in VOICES.values())
     finally:
         books.delete_many({"_id": {"$in": [A, B]}})
 

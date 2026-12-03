@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { getBook, getJson, request, ttsUrl } from '../api.js'
+import { getBook, getJson, remove, request, ttsUrl } from '../api.js'
 import { snap, startCamera } from '../camera.js'
 import { NextIcon, NextPageIcon, PauseIcon, PlayIcon, PrevIcon, PrevPageIcon, SettingsIcon } from '../components/icons.jsx'
 import { narrator, play } from '../narrator.js'
 import { duck, loadModes, playEffect, preload, saveModes, setLoop, stopAll } from '../sounds.js'
 import BookEditor from './BookEditor.jsx'
 import PagePick from './PagePick.jsx'
-import { isRead, readWords, sameWord, talkIn, variants, words } from '../reading.js'
+import CropPhotos from './CropPhotos.jsx'
+import { isRead, readWords, sameWord, soundRead, talkIn, variants, words } from '../reading.js'
 import { ORB_SURE } from '../fallback.js'
 import { watchTurn } from '../turn.js'
 import { VoiceAgent, agentOf, mouthOpen } from '../components/VoiceAgent.jsx'
@@ -111,9 +112,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     heard.current += ` ${text}`
     const { variants: lineVariants, line, pageText, img, ahead, next } = tracking.current
     const result = isRead(lineVariants, heard.current)
-    // talk = 2+ words before or after the line in this final, not the next lines; words inside it are mishearings
     const extra = talkIn(lineVariants, next, text)
-    // read ahead: one of the next two reader lines was read instead
     const jump = result.read ? null : ahead.find((a) => isRead(a.variants, heard.current).read)
     console.log('[track]', result.read ? `read (${result.how})` : 'not yet', `${Math.round(result.share * 100)}%`,
       result.matches.map((m) => (m.book === m.heard ? m.book : `${m.book}~${m.heard}`)).join(' '),
@@ -121,16 +120,21 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       jump ? `| jumped to line ${jump.at + 1}` : '')
     if (extra.length) askQuestion({ line, pageText, img, unmatched: extra.join(' ') })
     if (!result.read && !jump) return
+    lineRead(jump?.at, !result.read)
+  }
+
+  // The tracked line is read (or line `jumpTo` was read instead): cheer, then the next line
+  function lineRead(jumpTo, jumped = false) {
     // line read without its keyword heard (e.g. 50% + last two words): play the effect now
     const pending = wordSound.current
-    if (result.read && pending && !pending.narrated) {
+    if (!jumped && pending && !pending.narrated) {
       wordSound.current = null
       playEffect(pending.sound, `line read, "${pending.word}" not heard`)
     }
     tracking.current = null
     gap.current = true
     setCheer(true)
-    setTimeout(() => { setCheer(false); lineDoneRef.current(jump?.at) }, 700)
+    setTimeout(() => { setCheer(false); lineDoneRef.current(jumpTo) }, 700)
   }
 
   // Follow-up question, in the background
@@ -246,31 +250,30 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   }
   useEffect(() => { lineDoneRef.current = lineDone })
 
-  // Decision-model turn: pause and ask which page (PagePick); its photo goes to CropPhotos
-  // ponytail: shots live in memory, lost on reload; upload as taken if that matters
-  const shots = useRef([]) // [{ blob, url, page }]
+  // Decision-model turn, in order: snap the book, ask which page (PagePick), then mark the book in the photo (CropPhotos)
   const [confirm, setConfirm] = useState(null) // { blob, url, page } while PagePick is open
+  const [marking, setMarking] = useState(null) // { blob, url, page } being cropped, after a turn
   function decisionTurn(video, p) {
     setPaused(true)
-    setConfirm({ page: p })
-    snap(video, (s) => setConfirm((c) => (c ? { ...c, ...s } : (URL.revokeObjectURL(s.url), null))))
+    snap(video, (s) => setConfirm({ ...s, page: p })) // frame grabbed now; PagePick opens once the photo exists
   }
   function pick(i) {
     goPage(i)
-    if (confirm.blob) shots.current.push({ ...confirm, page: i })
     setConfirm(null)
-    setPaused(false)
+    setMarking({ ...confirm, page: i })
   }
-  // Next page button: no PagePick; a photo for CropPhotos after NEXT_SHOT_MS
+  // Next page button: no PagePick; pause, snap after NEXT_SHOT_MS, then mark the book in the photo (CropPhotos)
   function nextPage() {
     const p = index + 1
     goPage(p)
+    setPaused(true)
     const video = videoRef.current
     setTimeout(() => {
-      if (video?.videoWidth && video.srcObject?.active) snap(video, (s) => shots.current.push({ ...s, page: p }))
+      if (video?.videoWidth && video.srcObject?.active) snap(video, (s) => setMarking({ ...s, page: p }))
+      else setPaused(false)
     }, NEXT_SHOT_MS)
   }
-  const leave = () => onBack(shots.current)
+  const leave = () => onBack()
 
   // New line: match only the reader's lines
   useEffect(() => {
@@ -280,6 +283,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     tracking.current = current && !voiceOf(current)
       ? {
           variants: variants(current.Dialogue), line: current.Dialogue, pageText, img: page.img,
+          sound: current.Character === 'Onomatopoeia', // read loosely: see soundRead
           // ponytail: look-ahead only to 4+ word lines, so a short "he said." can't jump by accident
           ahead: upcoming.slice(0, 2)
             .filter(({ l }) => words(l.Dialogue).length >= 4).map(({ at, l }) => ({ at, variants: variants(l.Dialogue) })),
@@ -345,7 +349,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   useEffect(() => {
     preload([sounds, nextSounds].flatMap((s) => [s?.setting, ...Object.values(s?.lines ?? {})]))
   }, [sounds, nextSounds])
-  useEffect(() => { setLoop(modes.setting && !paused && !confirm && !turnWait && !finished ? sounds?.setting ?? null : null) }, [modes.setting, paused, confirm, turnWait, finished, sounds])
+  useEffect(() => { setLoop(modes.setting && !paused && !confirm && !marking && !turnWait && !finished ? sounds?.setting ?? null : null) }, [modes.setting, paused, confirm, marking, turnWait, finished, sounds])
   useEffect(() => { duck(!!current && !voiceOf(current) && !turnWait && !finished) }, [current, turnWait, finished]) // eslint-disable-line react-hooks/exhaustive-deps
   const wordSound = useRef(null) // pending word-timed effect
   useEffect(() => {
@@ -393,6 +397,23 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       narrator.pause()
     }
   }, [current])
+
+  // Redo voice: drop this line's saved clip, then play a newly made one (r: so the audio element fetches again)
+  const [redoing, setRedoing] = useState(false)
+  async function redoVoice() {
+    const url = ttsUrl(current.Dialogue, voiceOf(current))
+    setRedoing(true)
+    narrator.pause()
+    try {
+      await remove(url)
+      narrator.src = `${url}&r=${Date.now()}`
+      if (!pausedRef.current) play(narrator)
+    } catch (e) {
+      console.log('[tts] redo failed:', e)
+    } finally {
+      setRedoing(false)
+    }
+  }
 
   // Voiced line's progress bar, set each frame without a re-render
   const barRef = useRef(null)
@@ -513,6 +534,8 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
                 {/* next line is the reader's */}
                 {page.text[line + 1] && !voiceOf(page.text[line + 1]) && <p className="reader-cue-note">Your line is coming up.</p>}
                 <progress ref={barRef} className="reader-tts" max={1} value={0} aria-label={`${current.Character} speaking`} />
+                <button type="button" className="reader-redo" disabled={redoing} onClick={redoVoice}
+                  title="Make this line's voice again (e.g. if it was silent)">{redoing ? 'Redoing…' : 'Redo voice'}</button>
               </>
             ) : (
               <MicWave track={mic} className={cheer ? 'cheer' : ''} />
@@ -540,6 +563,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
 
       {editing && <div className="reader-edit"><BookEditor id={id} index={index} onBack={closeEdit} /></div>}
       {confirm && pages && <PagePick id={id} pages={pages} guess={confirm.page} onPick={pick} />}
+      {marking && <CropPhotos id={id} shots={[marking]} onDone={() => { setMarking(null); setPaused(false) }} />}
     </div>
   )
 }

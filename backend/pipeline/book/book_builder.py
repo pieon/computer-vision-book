@@ -154,11 +154,14 @@ def rule_speakers(lines, names):
     return speakers
 
 
+SOUND = "Onomatopoeia"  # a line that's only a sound ("Woof! Woof!"); read loosely, voiced like the Narrator
+
+
 def llm_speakers(lines, names, text, prev_text=""):
-    """Ask DeepSeek who says each quote on the page (previous page as context).
-    Returns {index: name}, or None on failure."""
+    """Ask DeepSeek who says each quote on the page (previous page as context), and which lines are only a sound.
+    Returns {index: name}, SOUND for a sound line, or None on failure."""
     quotes = [i for i, (q, _) in enumerate(lines) if q]
-    if not quotes:
+    if not lines:
         return {}
     from backend.clients.arc import chat # imported here so the rules work offline
 
@@ -175,39 +178,47 @@ This page as printed (line breaks are the book's paragraphs):
 This page as numbered lines:
 {numbered}
 
-Who speaks each quoted line ({", ".join(map(str, quotes))})?
+Who speaks each quoted line ({", ".join(map(str, quotes)) or "none"})? And which lines are only a sound?
+- A line that is only a sound, not speech or narration (e.g. "Woof! Woof!", "RrrrUUUmph!", "Crash!", "Zzzzz."), is "{SOUND}", quoted or not. "Oh!", "Yes!" and "Hooray!" are someone speaking, not sounds.
 - Use a known character's name exactly as listed when it's them; work out "he"/"she" from the story.
 - A new paragraph of speech usually means a different speaker; untagged back-to-back replies usually alternate between the people talking.
 - If someone not in the list speaks and the text names or describes them, give a short name ("Manager", "Mother").
 - If you can't tell, use "Unknown".
-Reply with only a JSON object from quoted line number to speaker, e.g. {{"0": "Zoe", "2": "Clara"}}."""
+Reply with only a JSON object from line number to speaker, for the quoted lines and the sound lines, e.g. {{"0": "Zoe", "2": "Clara", "3": "{SOUND}"}}."""
     try:
         reply = chat(prompt)
         found = json.loads(reply[reply.index("{"):reply.rindex("}") + 1])  # tolerates ```json fences or a preamble
     except Exception as e:  # speakers are a nice-to-have; never fail the page over them
         print(f"  speaker LLM failed: {e}")
         return None
-    known = {n.lower(): n for n in names}
-    return {int(k): known.get(v.strip().lower(), v.strip()) for k, v in found.items()
-            if str(k).isdigit() and int(k) in quotes and isinstance(v, str) and 0 < len(v.strip()) <= 40
-            and v.strip().lower() != "unknown"}
+    known = {n.lower(): n for n in names} | {SOUND.lower(): SOUND}
+    out = {int(k): known.get(v.strip().lower(), v.strip()) for k, v in found.items()
+           if str(k).isdigit() and int(k) < len(lines) and isinstance(v, str) and 0 < len(v.strip()) <= 40
+           and v.strip().lower() != "unknown"}
+    return {i: v for i, v in out.items() if i in quotes or v == SOUND}  # narration: only a sound label counts
 
 
 def build_page(img_name, text, names, prev_text=""):
     if not text.strip() or text.lower().startswith("there is no text"):
         return {"img": img_name, "question": "", "text": []}
     lines = split_lines(text)
-    found = llm_speakers(lines, names, text, prev_text) or {}
-    speakers = ["Narrator" if not q else found.get(i) for i, (q, _) in enumerate(lines)]
+    # the page as read: a quote stays one line, narration is split into sentences (the LLM labels these)
+    units = [(i, q, sentence) for i, (q, line) in enumerate(lines) for sentence in ([line] if q else split_sentences(line))]
+    found = llm_speakers([(q, sentence) for _, q, sentence in units], names, text, prev_text) or {}
+    by_line = {i: found.get(u) for u, (i, q, _) in enumerate(units) if q}  # quote speakers, by line
+    speakers = [by_line.get(i) if q else "Narrator" for i, (q, _) in enumerate(lines)]
     if None in speakers: # the rules fill what the LLM missed
         print(f"  rule fallback for {img_name}: lines {[i for i, s in enumerate(speakers) if s is None]}")
         rules = rule_speakers(lines, names)
         speakers = [s or r for s, r in zip(speakers, rules)]
-    # a quote stays one line; narration is split into sentences
-    return {"img": img_name, "question": "",
-            "text": [{"Reading": False, "Character": s, "Dialogue": sentence}
-                     for s, (q, line) in zip(speakers, lines) for sentence in ([line] if q else split_sentences(line))]}
-
+    out = []
+    for u, (i, q, sentence) in enumerate(units):
+        who = SOUND if found.get(u) == SOUND else speakers[i]
+        if who == SOUND and not q and out and out[-1]["Character"] == SOUND and units[u - 1][0] == i:
+            out[-1]["Dialogue"] += " " + sentence  # "Woof!" "Woof!" -> one sound line
+        else:
+            out.append({"Reading": False, "Character": who, "Dialogue": sentence})
+    return {"img": img_name, "question": "", "text": out}
 
 def build_book(img_dir, name, names=None):
     from backend.pipeline.ocr import ocr
@@ -306,7 +317,15 @@ if __name__ == "__main__":
     assert [l["Character"] for l in build_page("p.png", page, n)["text"]] == ["Clara", "Narrator", "Clara", "Zoe", "Narrator"]
     arc.chat = lambda prompt: "no idea"
     assert [l["Character"] for l in build_page("p.png", '"Who?" She looked.', n)["text"]] == ["Unknown", "Narrator"]
+    # sound lines: one line, quoted or not; another name for narration is ignored
+    arc.chat = lambda prompt: '{"0": "Onomatopoeia", "1": "Onomatopoeia", "2": "Zoe", "4": "onomatopoeia"}'
+    assert build_page("p.png", 'Woof! Woof!\nThe dog ran. It was fast.\n"Bang! Bang!"', n)["text"] == [
+        {"Reading": False, "Character": "Onomatopoeia", "Dialogue": "Woof! Woof!"},
+        {"Reading": False, "Character": "Narrator", "Dialogue": "The dog ran."},
+        {"Reading": False, "Character": "Narrator", "Dialogue": "It was fast."},
+        {"Reading": False, "Character": "Onomatopoeia", "Dialogue": '"Bang! Bang!"'}]
     arc.chat = offline
+    print("ok book_builder")
 
     p = argparse.ArgumentParser()
     p.add_argument("img_dir", help="Folder of page images, in reading order by file name.")
