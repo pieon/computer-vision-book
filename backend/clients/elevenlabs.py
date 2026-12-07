@@ -17,8 +17,8 @@ TTS_DIR = os.path.join(ROOT, "output", "tts", "el")
 MODEL_TTS = "eleven_v4_turbo"
 ID = re.compile(r"^el[0-9a-f]{12}$")
 # added to every prompt
-TAIL = {"loop": " Soft, calm ambience for a gentle children's story. No voices, no speech, no music.",
-        "effect": " One short, clear sound, gentle for a children's story. No voices, no music."}
+TAIL = {"loop": " Ambience for a gentle children's story. No voices, no speech, no music.",
+        "effect": " One short, clear sound for a children's story. No voices, no music."}
 # generations at once: the plan's limit (429 above it); raise after upgrading
 CONCURRENT = 4
 _slots = threading.BoundedSemaphore(CONCURRENT)

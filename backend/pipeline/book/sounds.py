@@ -20,13 +20,9 @@ each with its line number, and usually a photo of the page with its illustration
   "rain", "busy street", "quiet house", "kitchen", "classroom", "park birds", "crackling fireplace"). Use the
   illustration as well as the text: where the picture shows the scene is, even when the words don't say. null only
   for title, author, dedication or copyright pages, or when neither the words nor the picture show a place.
-- lines: every line where something makes a noise, or someone does something you'd naturally hear (walking,
-  running, a door closing, eating, pouring, wind, a car passing, an animal). At most one per line; skip the rest.
-- Never a human voice: no sound for saying, asking, answering, talking, whispering, shouting, calling, singing,
-  crying, laughing, sighing or breathing. The narrator's voice already reads the people; only non-voice sounds.
-- sound: 1-3 plain words naming the sound itself, specific ("cow moo", not "animal sound"; "car driving past",
-  "door knock", "tea pouring").
-- word: the one word in that line where the sound happens, copied exactly as it appears in the line."""
+- lines: One sound per words describing emotions or actions. ("Barged in", "Exhaustedly")
+- sound: Naming the sound itself, specific (Door crashing in, Monkeys’ excited howling, Creaky light fixature swaying side to side).
+- word: the word(s) in that line that describing emotions or actions. ("Barged in", "Exhaustedly")"""
 
 # KEYWORDS for ElevenLabs: descriptions instead of search words
 MAX_EFFECTS = 3 # max line effects per page (ElevenLabs)
