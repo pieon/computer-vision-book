@@ -57,6 +57,32 @@ def test_page_path(fake):
     bedrock_gpt.chat = lambda m, seed=None, max_tokens=512: json.dumps(
         {"setting": None, "lines": [{"line": k, "sound": f"bang {k}", "word": "bang"} for k in range(7)]})
     assert list(sounds.page_sounds(many)["lines"]) == ["0", "3", "6"]
+    # Pick again (again = current ids): a fresh LLM call, and the same description is generated anew
+    assert elevenlabs.sound_id("rain", "loop") == "el" + __import__("hashlib").sha1(b"loop|rain").hexdigest()[:12]  # ids unchanged
+    assert elevenlabs.sound_id("rain", "loop", 1) != elevenlabs.sound_id("rain", "loop")
+    seeds = []
+    bedrock_gpt.chat = lambda m, seed=None, max_tokens=512: seeds.append(seed) or fake_chat(m)
+    calls = len(fake.calls)
+    same = sounds.page_sounds(page)
+    assert same == got and len(fake.calls) == calls and seeds == [sounds.SEED]  # no again: cached, as before
+    new = sounds.page_sounds(page, again=[got["setting"]["id"], got["lines"]["0"]["id"]])
+    assert seeds[-1] is None and len(fake.calls) == calls + 2  # fresh reply; both sounds generated again
+    assert new["setting"]["id"] != got["setting"]["id"] and new["lines"]["0"]["id"] != got["lines"]["0"]["id"]
+    assert new["setting"]["keyword"] == got["setting"]["keyword"]
+    back = sounds.page_sounds(page, again=[new["setting"]["id"]])  # pressed again: differs from the current one
+    assert back["setting"]["id"] != new["setting"]["id"]
+    bedrock_gpt.chat = fake_chat
+    # generation failed (e.g. the plan's limit): None, so the page isn't saved as "no sound" and is picked again
+    class Down:
+        def convert(self, **kw):
+            raise RuntimeError("429 too many requests")
+    real = elevenlabs._client
+    elevenlabs._client = type("C", (), {"text_to_sound_effects": Down()})()
+    bedrock_gpt.chat = lambda m, seed=None, max_tokens=512: json.dumps({"setting": "a windy harbour, never made", "lines": []})
+    assert sounds.page_sounds(page) is None
+    bedrock_gpt.chat = lambda m, seed=None, max_tokens=512: json.dumps({"setting": None, "lines": []})
+    assert sounds.page_sounds(page) == sounds.NONE  # nothing to sound: saved as empty, as before
+    elevenlabs._client = real
     os.environ["SOUND_SOURCE"] = "freesound"
     assert sounds.source().__name__.endswith("freesound")
 
@@ -114,7 +140,22 @@ def test_speech():
         del tts.ELEVEN["umbriel"]
 
 
+def test_quiet():
+    """A too-quiet sound is logged and kept: one generation, no retry."""
+    elevenlabs.FILE_DIR = tempfile.mkdtemp()
+    real = elevenlabs.level_db
+    try:
+        for level in (-70, -30, None):  # quiet, fine, can't measure (no ffmpeg)
+            fake = FakeSfx()
+            elevenlabs._client = type("C", (), {"text_to_sound_effects": fake})()
+            elevenlabs.level_db = lambda mp3: level
+            got = elevenlabs.generate(f"a test sound {level}", "effect")
+            assert len(fake.calls) == 1 and open(elevenlabs.download(got["id"]), "rb").read() == b"ID3mp3"
+    finally:
+        elevenlabs.level_db = real
+
 if __name__ == "__main__":
     test_page_path(test_generate())
+    test_quiet()
     test_speech()
     print("ok elevenlabs")

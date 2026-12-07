@@ -3,7 +3,7 @@ import { getBook, getJson, remove, request, ttsUrl } from '../api.js'
 import { snap, startCamera } from '../camera.js'
 import { NextIcon, NextPageIcon, PauseIcon, PlayIcon, PrevIcon, PrevPageIcon, SettingsIcon } from '../components/icons.jsx'
 import { narrator, play } from '../narrator.js'
-import { duck, loadModes, playEffect, preload, saveModes, setLoop, stopAll } from '../sounds.js'
+import { loadModes, playEffect, preload, saveModes, setLoop, setLoopLevel, stopAll } from '../sounds.js'
 import BookEditor from './BookEditor.jsx'
 import PagePick from './PagePick.jsx'
 import CropPhotos from './CropPhotos.jsx'
@@ -55,6 +55,8 @@ function karaoke(text, readAt) {
 
 // Unsure ORB replies in a row (~3 s) before asking to see the book
 const SHOW_BOOK_AFTER = 6
+const SOUNDS_CHECK_MS = 5000 // sounds still being made: check this often,
+const SOUNDS_WAIT_MS = 5 * 60 * 1000 // for at most this long
 const NEXT_SHOT_MS = 1000 // Next page photo delay, so the hand is gone
 
 const constraints = { video: { facingMode: 'user', width: { ideal: 4032 }, height: { ideal: 3024 } }, audio: { echoCancellation: true, noiseSuppression: true } }
@@ -164,6 +166,23 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   useEffect(() => {
     load().then((ps) => { setPages(ps); setIndex((i) => Math.min(i, ps.length - 1)) }).catch((e) => setError(e.message))
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sounds still being made (e.g. just scanned): every 5 s, fill in pages that got theirs, for at most 5 minutes
+  const waitingForSounds = !!pages?.some((p) => !p.sounds)
+  useEffect(() => {
+    if (!waitingForSounds) return
+    const until = Date.now() + SOUNDS_WAIT_MS
+    const timer = setInterval(() => {
+      if (Date.now() > until) return clearInterval(timer) // a page whose pick failed stays without sounds
+      load()
+        .then((fresh) => {
+          const made = Object.fromEntries(fresh.map((p) => [p.key, p.sounds]))
+          setPages((ps) => ps.map((p) => (!p.sounds && made[p.key] ? { ...p, sounds: made[p.key] } : p)))
+        })
+        .catch((e) => console.log('[sfx] sound check failed:', e))
+    }, SOUNDS_CHECK_MS)
+    return () => clearInterval(timer)
+  }, [id, waitingForSounds]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Save where reading is, for Home's Last Read Book
   useEffect(() => {
@@ -350,8 +369,10 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   useEffect(() => {
     preload([sounds, nextSounds].flatMap((s) => [s?.setting, ...Object.values(s?.lines ?? {})]))
   }, [sounds, nextSounds])
-  useEffect(() => { setLoop(modes.setting && !paused && !confirm && !marking && !turnWait && !finished ? sounds?.setting ?? null : null) }, [modes.setting, paused, confirm, marking, turnWait, finished, sounds])
-  useEffect(() => { duck(!!current && !voiceOf(current) && !turnWait && !finished) }, [current, turnWait, finished]) // eslint-disable-line react-hooks/exhaustive-deps
+  // keeps playing while waiting for the page turn: image-only pages wait from the start
+  useEffect(() => { setLoop(modes.setting && !paused && !confirm && !marking && !finished ? sounds?.setting ?? null : null) }, [modes.setting, paused, confirm, marking, finished, sounds])
+  // background level: eased down once the page is read (image-only pages wait for the turn from the start: full there)
+  useEffect(() => { setLoopLevel(turnWait && page?.text.length ? 'turning' : 'full') }, [turnWait]) // eslint-disable-line react-hooks/exhaustive-deps
   const wordSound = useRef(null) // pending word-timed effect
   const endSound = useRef(null) // reader line's effect, played when the line is read ('pause' mode)
   const afterEffect = useRef(null) // that effect's end; the next narrated line waits for it

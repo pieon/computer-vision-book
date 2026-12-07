@@ -14,9 +14,11 @@ export function saveModes(modes) {
 }
 
 const EFFECT = 0.05
-const LOOP = 0.03
-const LOOP_DUCKED = 0.01
-const MAX_BOOST = 12
+const LOOP = 0.015
+const LOOP_TURNING = 0.006 // page read, waiting for the turn: eased down so the page-flip cue covers the change
+const TURNING_FADE = 1.5 // seconds to ease down to it
+const LOOP_DUCK = 0.4 // loop volume x this while a sound effect plays (0.4 = about -8 dB)
+const MAX_BOOST = 100 // +40 dB: some generated sounds come out near-silent (-70 dB); 1/peak still stops clipping
 const FADE = 0.5
 
 const ctx = new (window.AudioContext || window.webkitAudioContext)()
@@ -25,7 +27,7 @@ export const unlockSounds = () => ctx.resume().catch(() => {})
 // Mix bus: effects and loops → master → compressor → speakers. Tune by ear.
 // The narrator stays a plain <audio>: routed in with createMediaElementSource, Safari cut each line's first syllable.
 const comp = ctx.createDynamicsCompressor()
-comp.threshold.value = -18 // dB where squashing starts
+comp.threshold.value = -12 // dB where squashing starts
 comp.knee.value = 12
 comp.ratio.value = 4 // keep moderate: higher lifts quiet tails into the mic
 comp.attack.value = 0.005
@@ -110,34 +112,53 @@ export function playEffect(sound, why) {
   return start(sound, EFFECT, false)
     .then((e) => new Promise((done) => {
       effects.add(e)
-      e.src.onended = () => { effects.delete(e); done() }
-      setTimeout(done, (e.src.buffer.duration + 1) * 1000) // in case onended never comes (audio suspended)
+      fitLoop(0.05) // duck the background under the effect, quickly
+      const end = () => {
+        if (effects.delete(e)) fitLoop(0.3) // back up, gently, once no effect is playing
+        done()
+      }
+      e.src.onended = end
+      setTimeout(end, (e.src.buffer.duration + 1) * 1000) // in case onended never comes (audio suspended)
     }))
     .catch((e) => console.log(`[sfx] ${sound.keyword} failed:`, e))
 }
 
 let loop = null // { sound, playing: Promise<{src, gain}> }
-let ducked = false
+let level = 'full' // the loop's level: 'full' | 'turning' (waiting for the page turn)
+const LEVELS = { full: LOOP, turning: LOOP_TURNING }
+const levelOf = (full) => full * LEVELS[level] / LOOP * (effects.size ? LOOP_DUCK : 1)
+// move the playing loop to its level; fade: time constant in seconds (~95% there after 3x)
+const fitLoop = (fade) => loop?.playing.then(({ gain, full }) => gain.gain.setTargetAtTime(levelOf(full), ctx.currentTime, fade), () => {})
 function fadeOut({ src, gain }) {
   gain.gain.setTargetAtTime(0, ctx.currentTime, FADE / 3)
   src.stop(ctx.currentTime + FADE)
 }
 // Page background loop; null stops it, a new one crossfades
-export function setLoop(sound) {
+const LOOP_RETRIES = 3 // a loop that fails to load is tried again this many times,
+const LOOP_RETRY_MS = 3000 // this far apart
+let wanted = null // the loop last asked for: a pending retry only runs if it's still this one
+export function setLoop(sound, tries = 0) {
+  wanted = sound
   if (loop?.sound.id === sound?.id) return
   loop?.playing.then(fadeOut, () => {})
   loop = null
   if (!sound) return
-  console.log(`[sfx] loop ${sound.keyword}`)
+  console.log(`[sfx] loop ${sound.keyword}${tries ? ` (retry ${tries})` : ''}`)
   const playing = start(sound, LOOP, true, true)
-  playing.then(({ gain, full }) => gain.gain.setTargetAtTime(ducked ? full * LOOP_DUCKED / LOOP : full, ctx.currentTime, FADE / 3),
-    (e) => console.log(`[sfx] loop ${sound.keyword} failed:`, e))
+  playing.then(({ gain, full }) => gain.gain.setTargetAtTime(levelOf(full), ctx.currentTime, FADE / 3),
+    (e) => {
+      console.log(`[sfx] loop ${sound.keyword} failed:`, e)
+      if (loop?.playing !== playing) return // replaced meanwhile
+      loop = null // not "already playing": the same sound can be asked for again
+      if (tries < LOOP_RETRIES) setTimeout(() => { if (!loop && wanted?.id === sound.id) setLoop(sound, tries + 1) }, LOOP_RETRY_MS)
+    })
   loop = { sound, playing }
 }
-// Quieter while the child reads
-export function duck(on) {
-  ducked = on
-  loop?.playing.then(({ gain, full }) => gain.gain.setTargetAtTime(on ? full * LOOP_DUCKED / LOOP : full, ctx.currentTime, 0.1), () => {})
+// Background level: eased down while waiting for the page turn (and ducked under effects: see playEffect)
+export function setLoopLevel(name) {
+  if (name === level) return
+  level = name
+  fitLoop(name === 'turning' ? TURNING_FADE / 3 : 0.1)
 }
 export function stopAll() {
   setLoop(null)

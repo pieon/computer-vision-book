@@ -1,10 +1,14 @@
 """ElevenLabs sound generation: the same find/download as freesound.py, but generated from a description.
 On with SOUND_SOURCE=elevenlabs; needs ELEVENLABS. MP3s are cached in output/sfx/ by a hash of the prompt.
 Also speech for the voice agents routes/tts.py maps to ElevenLabs (clip), cached in output/tts/el/."""
+import array
 import hashlib
 import io
+import math
 import os
 import re
+import shutil
+import subprocess
 import threading
 import wave
 
@@ -17,8 +21,9 @@ TTS_DIR = os.path.join(ROOT, "output", "tts", "el")
 MODEL_TTS = "eleven_v4_turbo"
 ID = re.compile(r"^el[0-9a-f]{12}$")
 # added to every prompt
-TAIL = {"loop": " Ambience for a gentle children's story. No voices, no speech, no music.",
-        "effect": " One short, clear sound for a children's story. No voices, no music."}
+# "clearly audible": "quiet"/"soft" descriptions otherwise come out near-silent (-70 dB, below what the player can lift)
+TAIL = {"loop": " Ambience for a gentle children's story, clearly audible at a normal listening level. No voices, no speech, no music.",
+        "effect": " One clear sound effect for children's story, clearly audible at a normal listening level. No voices, no music."}
 # generations at once: the plan's limit (429 above it); raise after upgrading
 CONCURRENT = 4
 _slots = threading.BoundedSemaphore(CONCURRENT)
@@ -26,21 +31,50 @@ LOOP_SECONDS = 30 # the API's max; loop=True repeats seamlessly
 _client = None
 
 
-def sound_id(prompt, kind):
-    return "el" + hashlib.sha1(f"{kind}|{prompt}".encode()).hexdigest()[:12]
+def sound_id(prompt, kind, take=0):
+    """take > 0: another generation of the same prompt (Pick again); 0 keeps the original ids"""
+    key = f"{kind}|{prompt}" + (f"|{take}" if take else "")
+    return "el" + hashlib.sha1(key.encode()).hexdigest()[:12]
+
+
+# A sound this quiet (dB of its loud part) is logged: lifting it to the player's level brings up a buzz.
+# Normal sounds are about -28; the near-silent ones were -50 to -74.
+QUIET_DB = -50
+_ffmpeg = shutil.which("ffmpeg")
+
+
+def level_db(mp3):
+    """Level of an MP3's loud part in dB: RMS of its loudest fifth of 50 ms windows (as the player measures it).
+    None without ffmpeg or if it can't be decoded: then the sound is kept as is.
+    ponytail: needs ffmpeg on the server; without it there's no quiet check"""
+    if not _ffmpeg:
+        return None
+    try:
+        raw = subprocess.run([_ffmpeg, "-v", "error", "-i", "pipe:0", "-ac", "1", "-ar", "22050", "-f", "s16le", "pipe:1"],
+                             input=mp3, capture_output=True, timeout=30, check=True).stdout
+    except (subprocess.SubprocessError, OSError):
+        return None
+    s = array.array("h", raw[:len(raw) // 2 * 2])
+    size = 1102
+    wins = sorted((sum(v * v for v in s[i:i + size]) / size for i in range(0, len(s) - size + 1, size)), reverse=True)
+    if not wins:
+        return None
+    top = wins[:max(1, len(wins) // 5)]
+    return 20 * math.log10(max(math.sqrt(sum(top) / len(top)), 1) / 32768)
 
 
 def _path(sid):
     return os.path.join(FILE_DIR, f"{sid}.mp3")
 
 
-def generate(prompt, kind):
-    """Sound for `prompt`, kind 'loop' or 'effect'; generated once, then cached. None on failure."""
+def generate(prompt, kind, take=0):
+    """Sound for `prompt`, kind 'loop' or 'effect'; generated once, then cached. None on failure.
+    take > 0: a new generation of the same prompt, cached under its own id."""
     global _client
     prompt = " ".join(str(prompt or "").split())
     if not prompt:
         return None
-    sid = sound_id(prompt, kind)
+    sid = sound_id(prompt, kind, take)
     sound = {"keyword": prompt, "id": sid, "name": "generated", "user": "ElevenLabs", "license": "ElevenLabs terms",
              "duration": LOOP_SECONDS if kind == "loop" else None}
     path = _path(sid)
@@ -53,6 +87,9 @@ def generate(prompt, kind):
             audio = _client.text_to_sound_effects.convert(text=prompt + TAIL[kind], model_id="eleven_text_to_sound_v2",
                                                           prompt_influence=0.5, output_format="mp3_44100_128", **extra)
             data = b"".join(audio)
+        db = level_db(data)
+        if db is not None and db < QUIET_DB:  # kept: the player still lifts it (scripts/louder_sounds.py lists them)
+            print(f"elevenlabs: {kind} {prompt[:50]!r} came out quiet ({db:.0f} dB)", flush=True)
     except Exception as e:
         print(f"elevenlabs: {kind} {prompt!r} failed: {e!r}", flush=True)
         return None

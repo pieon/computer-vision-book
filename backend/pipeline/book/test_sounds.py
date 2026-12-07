@@ -64,7 +64,7 @@ def test_page_sounds():
         assert [c["id"] for c in freesound.candidates("zz test old", "effect")] == [900, 901, 902]  # old entry: searched again
 
         sounds.bedrock_gpt.chat = lambda m, seed=None, max_tokens=512: "not json"
-        assert sounds.page_sounds(PAGE) == sounds.NONE
+        assert sounds.page_sounds(PAGE) is None  # failed: not saved, picked again later
         assert sounds.page_sounds({"img": "x.png", "text": [PAGE["text"][1]]}) == sounds.NONE  # no Narrator line: no call
     finally:
         sounds.bedrock_gpt.chat, freesound._search = real_chat, real_search

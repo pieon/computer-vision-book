@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { bookOf, getBook, remove, request } from '../api.js'
-import { PauseIcon, PlayIcon, TrashIcon } from '../components/icons.jsx'
+import { PauseIcon, PlayIcon, RedoIcon, TrashIcon } from '../components/icons.jsx'
 
 const NEW = '\u0000new' // speaker <select> value for "+ New character…"
 const lines = (page) => page.text.map(({ Character, Dialogue }) => ({ Character, Dialogue }))
@@ -36,6 +36,16 @@ function PageSounds({ id, pageKey, page, onChange }) {
       .catch((e) => window.alert(`Couldn't remove it: ${e.message}`))
       .then(() => getBook(id)).then((book) => book && onChange(book.Pages[pageKey].sounds))
   }
+  // just this sound: another one for the same description
+  const [redoing, setRedoing] = useState(null) // slot
+  function redo(slot) {
+    stop()
+    setRedoing(slot)
+    request(`/books/${id}/pages/${pageKey}/sounds/${slot}`, { method: 'POST' })
+      .then(onChange)
+      .catch((e) => window.alert(`Couldn't make another sound: ${e.message}`))
+      .finally(() => setRedoing(null))
+  }
   function again() {
     setBusy(true)
     request(`/books/${id}/pages/${pageKey}/sounds`, { method: 'POST' })
@@ -51,7 +61,7 @@ function PageSounds({ id, pageKey, page, onChange }) {
           {busy ? 'Picking...' : 'Pick again'}
         </button>
       </div>
-      <p className="text-secondary small mb-2">Picked automatically from Freesound for the narrator's lines; remove any that don't fit. Editing the lines picks them again.</p>
+      <p className="text-secondary small mb-2">Picked automatically from Freesound for the narrator's lines; redo or remove any that don't fit. Editing the lines picks them again.</p>
       {rows.length === 0 && <p className="text-secondary">No sounds on this page.</p>}
       {rows.map(([slot, label, s]) => (
         <div className="editor-sound" key={slot}>
@@ -61,6 +71,9 @@ function PageSounds({ id, pageKey, page, onChange }) {
           </div>
           <button type="button" className="btn btn-sm btn-outline-light" aria-label={`${playing === s.id ? 'Pause' : 'Play'} ${label}`}
             onClick={() => toggle(s)}>{playing === s.id ? PauseIcon : PlayIcon}</button>
+          <button type="button" className="btn btn-sm btn-outline-light" aria-label={`Another sound for ${label}`}
+            title="Another sound for this one" disabled={busy || redoing !== null} onClick={() => redo(slot)}>
+            {redoing === slot ? <span className="spinner-border spinner-border-sm" aria-hidden="true" /> : RedoIcon}</button>
           <button type="button" className="btn btn-sm btn-outline-danger" aria-label={`Remove ${label}`}
             onClick={() => drop(slot)}>{TrashIcon}</button>
         </div>
