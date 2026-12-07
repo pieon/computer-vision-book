@@ -5,20 +5,26 @@ const BARS = 36
 const STEP_MS = 70 // a new bar this often; bars scroll left like Voice Memos
 const FLOOR = 0.004 // mic RMS treated as silence (room hiss after noise suppression)
 const GAIN = 10 // tune by ear: speech RMS ~0.02-0.1 -> 40-100% bar height
+const SPEECH = 0.2 // bar height (0-1) that counts as talking, for onQuiet. Tune by ear.
+const QUIET_MS = 8000
 
-// Reader's turn: the mic's loudness as a scrolling bar waveform
-export function MicWave({ track, className = '' }) {
+// Reader's turn: the mic's loudness as a scrolling bar waveform. onQuiet() after each QUIET_MS without talking.
+export function MicWave({ track, className = '', onQuiet }) {
   const canvasRef = useRef(null)
+  const quietRef = useRef(onQuiet)
+  quietRef.current = onQuiet
   useEffect(() => {
     const canvas = canvasRef.current
     const meter = track ? micMeter(track) : null
     const levels = new Array(BARS).fill(0)
-    let peak = 0, last = performance.now(), frame
+    let peak = 0, last = performance.now(), talked = last, frame
     const draw = (now) => {
       peak = Math.max(peak, meter ? meter.level() : 0)
       if (now - last >= STEP_MS) {
         levels.shift()
         levels.push(Math.min(1, Math.sqrt(Math.max(0, peak - FLOOR) * GAIN)))
+        if (levels.at(-1) >= SPEECH) talked = now
+        else if (now - talked >= QUIET_MS) { talked = now; quietRef.current?.() }
         peak = 0
         last = now
       }

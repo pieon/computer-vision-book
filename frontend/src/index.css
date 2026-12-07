@@ -168,6 +168,9 @@ pre { white-space: pre-wrap; font-size: 13px; background: #000; padding: 12px; b
 /* portrait: the text box has a fixed height and scrolls, so the stage and controls stay on screen. Tune the height by eye. */
 @media (orientation: portrait) { .reader .reader-text:not(:empty) { flex: none; height: 30dvh; overflow-y: auto; } }
 .reader .reader-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: safe center; align-items: center; text-align: center; }
+/* the page photo is the stage; the dark scrim keeps orbs and the cue readable. Tune by eye. */
+.reader .reader-stage { border-radius: 16px; padding: 16px;
+  background: linear-gradient(#000a, #000a), var(--page, none) center / cover no-repeat; }
 .reader .reader-text { font-family: Georgia, "Times New Roman", serif; font-size: 1.4rem; line-height: 1.6; margin-bottom: 24px; }
 /* one card per line */
 .reader .reader-line { padding: 10px 14px; margin-bottom: 10px; border-radius: 10px; background: #1c1c1c; border-left: 4px solid #5b9bff; opacity: 0.55; transition: opacity 0.2s, background 0.2s; }
@@ -226,9 +229,8 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
 .editor .editor-line .form-select.editor-unknown { background-color: #ff9f0a; color: #000; font-weight: 600; }
 
 /* Reader header: To Library | Page N | Show text */
-.reader .reader-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; margin-bottom: 16px; }
-.reader .reader-head > .btn { justify-self: start; }
-.reader .reader-head-end { justify-self: end; display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.reader .reader-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.reader .reader-head-end { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
 /* Library menu items */
 .library .library-menu button { display: flex; align-items: center; gap: 12px; }
 
@@ -348,16 +350,19 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
   border: 9px solid transparent; border-bottom: 0; border-top-color: #fff; }
 /* hand-over: last speaker looks down at the reader waveform; a read line bounces it and the cast blinks */
 .reader-cast-item.handing .cast-agent::before, .reader-cast-item.handing .cast-agent::after { top: 50%; }
-/* reader's turn: live mic waveform (MicWave.jsx); grows in, bounces when the line is read */
+/* reader's turn: the white reader orb grows in and glows twice (again after 5 s of silence: Book.jsx nudge), the live mic waveform (MicWave.jsx) under it; a read line bounces the orb */
+.reader-me { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; }
+.reader-me .cast-agent { animation: me-in .4s ease-out, me-glow 1.6s .4s ease-in-out 2; }
+.reader-me.cheer .cast-agent { animation: me-bounce .6s ease-out; }
 .reader .reader-wave { display: block; width: min(100%, 300px); height: 80px; animation: me-in .4s ease-out; }
-.reader .reader-wave.cheer { animation: me-bounce .6s ease-out; }
 .reader-cast.cheer .cast-agent::before, .reader-cast.cheer .cast-agent::after { animation: cast-blink-now .35s; }
 @keyframes me-in { from { transform: scale(0); } }
+@keyframes me-glow { 50% { box-shadow: 0 0 36px 12px #ffffffa0, inset 0 -6px 14px #0003; } }
 @keyframes me-bounce { 30% { transform: translateY(-22px) scale(1.05, .95); } 55% { transform: translateY(0) scale(1.08, .9); } 75% { transform: translateY(-8px); } }
 @keyframes cast-blink-now { 50% { transform: scaleY(.1); } }
 @media (prefers-reduced-motion: reduce) { .reader-cast-item { transition: none; } .reader-cast-bubble { animation: none; }
   .talking .cast-agent-mouth { animation: none; transform: scaleY(.5); transition: none; }
-  .reader .reader-wave, .reader .reader-wave.cheer, .reader-cast.cheer .cast-agent::before, .reader-cast.cheer .cast-agent::after { animation: none; } }
+  .reader .reader-wave, .reader-me .cast-agent, .reader-me.cheer .cast-agent, .reader-cast.cheer .cast-agent::before, .reader-cast.cheer .cast-agent::after { animation: none; } }
 
 /* Sounds menu */
 /* Settings (gear): camera view + sounds */

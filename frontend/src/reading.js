@@ -46,6 +46,21 @@ export function sameWord(a, b) {
   return (Math.max(a.length, b.length) >= 4 && distance(a, b) <= off) || (!!sound(a) && sound(a) === sound(b))
 }
 
+// Split `text` at the first pause (comma, ellipsis, dash, . ! ?) at or after `word`: [up to and incl. the pause, the rest].
+// "The dog barked, then ran." + "barked" -> ["The dog barked,", "then ran."]. No word or no pause after it -> [text, ''].
+export function splitAtPause(text, word) {
+  const want = words(word ?? '')[0]
+  const tokens = text.matchAll(/\S+/g)
+  const at = want && [...tokens].find((t) => words(t[0]).includes(want))
+  if (!at) return [text, '']
+  const pause = /(?:\.\.\.|[,…—–.!?])[.…"'”’)\]]*/g
+  pause.lastIndex = at.index
+  const hit = pause.exec(text)
+  if (!hit) return [text, '']
+  const end = hit.index + hit[0].length
+  return [text.slice(0, end).trim(), text.slice(end).trim()]
+}
+
 // Two words joined match one ("will" + "bur" ~ "wilbur"); each piece a real word, so "had" + "3" isn't "had"
 const joined = (a, b, one) => a.length >= 2 && b.length >= 2 && sameWord(a + b, one)
 

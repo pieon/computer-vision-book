@@ -1,16 +1,20 @@
 // Reading sound effects via Web Audio (iPad ignores audio.volume). unlockSounds() must run on a tap.
 
-// Sound modes (Sounds menu), kept per device; effects: 'off' | 'line' | 'word'
+// Sound modes (Sounds menu), kept per device; effects: 'off' | 'pause' (at the next pause point) | 'word'
 export const NO_SOUNDS = { setting: false, effects: 'off', cues: false }
 export function loadModes() {
-  try { return { ...NO_SOUNDS, ...JSON.parse(localStorage.getItem('soundModes')) } } catch { return NO_SOUNDS }
+  try {
+    const modes = { ...NO_SOUNDS, ...JSON.parse(localStorage.getItem('soundModes')) }
+    if (modes.effects === 'line' || modes.effects === 'end') modes.effects = 'pause' // older settings
+    return modes
+  } catch { return NO_SOUNDS }
 }
 export function saveModes(modes) {
   try { localStorage.setItem('soundModes', JSON.stringify(modes)) } catch { /* private mode: not remembered */ }
 }
 
-const EFFECT = 0.02
-const LOOP = 0.01
+const EFFECT = 0.05
+const LOOP = 0.03
 const LOOP_DUCKED = 0.01
 const MAX_BOOST = 12
 const FADE = 0.5
@@ -99,11 +103,16 @@ function start(sound, target, loop, fadeIn = false) {
 }
 
 const effects = new Set()
+// Resolves when the effect ends (or is stopped), or at once if there is none or it fails to load
 export function playEffect(sound, why) {
-  if (!sound) return
+  if (!sound) return Promise.resolve()
   console.log(`[sfx] ${sound.keyword} (${why})`)
-  start(sound, EFFECT, false)
-    .then((e) => { effects.add(e); e.src.onended = () => effects.delete(e) })
+  return start(sound, EFFECT, false)
+    .then((e) => new Promise((done) => {
+      effects.add(e)
+      e.src.onended = () => { effects.delete(e); done() }
+      setTimeout(done, (e.src.buffer.duration + 1) * 1000) // in case onended never comes (audio suspended)
+    }))
     .catch((e) => console.log(`[sfx] ${sound.keyword} failed:`, e))
 }
 

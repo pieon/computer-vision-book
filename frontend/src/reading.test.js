@@ -1,6 +1,6 @@
 // Self-check for the reading tracker's matcher. Run: node src/reading.test.js (prints "ok", or throws on a failure)
 import assert from 'node:assert/strict'
-import { isRead, readWords, soundRead, talkIn, variants } from './reading.js'
+import { isRead, readWords, soundRead, splitAtPause, talkIn, variants } from './reading.js'
 
 const read = (line, heard) => isRead(variants(line), heard).read
 
@@ -100,4 +100,12 @@ for (const [line, [pass, fail]] of Object.entries(sounds)) {
 }
 assert.ok(soundRead('Woof! Woof!', 'what was that woo'), 'one word in a longer final is enough')
 assert.ok(!read('Woof! Woof!', 'woof'), 'ordinary matching stays strict: half a line')
+
+// Effect pause points
+assert.deepEqual(splitAtPause('The dog barked, then it ran away.', 'barked'), ['The dog barked,', 'then it ran away.'], 'comma')
+assert.deepEqual(splitAtPause('Then the door went bang.', 'bang'), ['Then the door went bang.', ''], 'period at the end')
+assert.deepEqual(splitAtPause('Splash... into the pond he went.', 'splash'), ['Splash...', 'into the pond he went.'], 'ellipsis')
+assert.deepEqual(splitAtPause('Thunder rolled — and the rain came.', 'thunder'), ['Thunder rolled —', 'and the rain came.'], 'em dash')
+assert.deepEqual(splitAtPause('"Woof!" said Max. He wagged.', 'woof'), ['"Woof!"', 'said Max. He wagged.'], 'quote after the mark')
+assert.deepEqual(splitAtPause('The cat slept.', 'roar'), ['The cat slept.', ''], 'word missing')
 console.log('ok')
