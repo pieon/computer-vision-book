@@ -13,6 +13,7 @@ from backend.db import BOOK_ID, books, deleted, lock
 from backend.pipeline.book.book_builder import book_json, cover_title, page_key
 from backend.clients import elevenlabs, freesound
 from backend.pipeline.book.sounds import pick_later, voiced_lines
+from backend.routes.mood import mood_later
 from backend.routes.scan import version_paths
 from backend.routes.sounds import CUES
 from backend.routes.tts import VOICES, clip_path
@@ -98,13 +99,17 @@ def edit_page(edit: PageEdit, book_id: str = Path(pattern=BOOK_ID), key: str = P
         pages = doc and doc["book"][0]["Book"]["Pages"]
         if not pages or key not in pages:
             raise HTTPException(404, "no such page")
-        pages[key]["text"] = [{"Reading": False, "Character": l.Character, "Dialogue": l.Dialogue} for l in edit.text]
+        text = [{"Reading": False, "Character": l.Character, "Dialogue": l.Dialogue} for l in edit.text]
+        if text != pages[key]["text"] and (pages[key].get("mood") or {}).get("by") != "user":
+            pages[key].pop("mood", None)  # the lines changed: POST /books/{id}/moods decides it again; a user's label stays
+        pages[key]["text"] = text
         name = doc["book"][0]["Book"]["Name"]
         if key == "Cover":  # the title follows the cover's lines; this is the only way to change it
             name = cover_title(pages[key]) or name
         book = book_json(name, pages, [], doc["book"][0]["Book"]["Characters"])
         books.update_one({"_id": book_id}, {"$set": {"book": book, "updatedAt": datetime.now(timezone.utc)}})
     pick_later(book_id, pages[key])  # the lines changed: so may their sounds
+    mood_later(book_id, key)  # and the mood, if it was cleared
     return book
 
 

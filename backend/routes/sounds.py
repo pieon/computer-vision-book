@@ -38,19 +38,6 @@ async def pick_book_sounds(book_id: str = Path(pattern=BOOK_ID), all: bool = Fal
     return {"picked": len(todo) - failed, "failed": failed}
 
 
-@router.post("/books/{book_id}/pages/{key}/sounds")
-async def pick_page_sounds(book_id: str = Path(pattern=BOOK_ID), key: str = Path(pattern=PAGE_KEY)):
-    """Edit Book's "Pick again": pick this page's sounds now (a few seconds) and reply with them."""
-    page = _page(book_id, key)
-    try:
-        sounds = await run_in_threadpool(set_page_sounds, book_id, page["img"], page["text"], True)
-    except RuntimeError as e:
-        raise HTTPException(502, f"{e}; try again") from e
-    if sounds is None:
-        raise HTTPException(409, "the page changed meanwhile; try again")
-    return sounds
-
-
 @router.post("/books/{book_id}/pages/{key}/sounds/{slot}")
 async def redo_sound(book_id: str = Path(pattern=BOOK_ID), key: str = Path(pattern=PAGE_KEY), slot: str = Path(pattern=SLOT)):
     """Edit Book's per-sound Redo: another sound for this slot's description; the old one is blocked for this book.

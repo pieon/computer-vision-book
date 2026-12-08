@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { bookOf, getBook, remove, request } from '../api.js'
-import { PauseIcon, PlayIcon, RedoIcon, TrashIcon } from '../components/icons.jsx'
+import { bookOf, getBook, getJson, remove, request } from '../api.js'
+import { PauseIcon, PlayIcon, RedoIcon } from '../components/icons.jsx'
+import SwipeRow from '../components/SwipeRow.jsx'
 
 const NEW = '\u0000new' // speaker <select> value for "+ New character…"
 const lines = (page) => page.text.map(({ Character, Dialogue }) => ({ Character, Dialogue }))
 
-// Review the page's sounds: play, remove (never picked again), or pick again
+// Review the page's sounds: play, remove (never picked again), or another one for a sound
 function PageSounds({ id, pageKey, page, onChange }) {
-  const [busy, setBusy] = useState(false)
   const [playing, setPlaying] = useState(null) // previewing now
   const audio = useRef(null)
   useEffect(() => () => audio.current?.pause(), [])
@@ -46,25 +46,12 @@ function PageSounds({ id, pageKey, page, onChange }) {
       .catch((e) => window.alert(`Couldn't make another sound: ${e.message}`))
       .finally(() => setRedoing(null))
   }
-  function again() {
-    setBusy(true)
-    request(`/books/${id}/pages/${pageKey}/sounds`, { method: 'POST' })
-      .then(onChange)
-      .catch((e) => window.alert(`Couldn't pick sounds: ${e.message}`))
-      .finally(() => setBusy(false))
-  }
   return (
     <section className="editor-sounds" aria-label="Sound effects">
-      <div className="d-flex align-items-center gap-2 flex-wrap">
-        <h2 className="h5 me-auto mb-0">Sounds</h2>
-        <button type="button" className="btn btn-sm btn-outline-light" disabled={busy} onClick={again}>
-          {busy ? 'Picking...' : 'Pick again'}
-        </button>
-      </div>
-      <p className="text-secondary small mb-2">Picked automatically from Freesound for the narrator's lines; redo or remove any that don't fit. Editing the lines picks them again.</p>
+      <h2 className="h5 mb-0">Sounds</h2>
       {rows.length === 0 && <p className="text-secondary">No sounds on this page.</p>}
       {rows.map(([slot, label, s]) => (
-        <div className="editor-sound" key={slot}>
+        <SwipeRow className="editor-sound" key={slot} label={`Remove ${label}`} onDelete={() => drop(slot)}>
           <div className="editor-sound-what">
             <strong>{label}</strong>: {s.keyword}
             <span className="text-secondary"> · {s.name} by {s.user}</span>
@@ -72,12 +59,39 @@ function PageSounds({ id, pageKey, page, onChange }) {
           <button type="button" className="btn btn-sm btn-outline-light" aria-label={`${playing === s.id ? 'Pause' : 'Play'} ${label}`}
             onClick={() => toggle(s)}>{playing === s.id ? PauseIcon : PlayIcon}</button>
           <button type="button" className="btn btn-sm btn-outline-light" aria-label={`Another sound for ${label}`}
-            title="Another sound for this one" disabled={busy || redoing !== null} onClick={() => redo(slot)}>
+            title="Another sound for this one" disabled={redoing !== null} onClick={() => redo(slot)}>
             {redoing === slot ? <span className="spinner-border spinner-border-sm" aria-hidden="true" /> : RedoIcon}</button>
-          <button type="button" className="btn btn-sm btn-outline-danger" aria-label={`Remove ${label}`}
-            onClick={() => drop(slot)}>{TrashIcon}</button>
-        </div>
+        </SwipeRow>
       ))}
+    </section>
+  )
+}
+
+// Label the page's mood: saved on pick; the model's pick shows until then. A label stays when the lines change.
+function PageMood({ id, pageKey, page, onChange }) {
+  const [moods, setMoods] = useState({}) // {name: description}
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { getJson('/moods').then(setMoods).catch((e) => console.log('[mood] list failed:', e)) }, [])
+  const mood = page.mood
+  function pick(value) {
+    setBusy(true)
+    request(`/books/${id}/pages/${pageKey}/mood`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mood: value || null }),
+    })
+      .then(onChange)
+      .catch((e) => window.alert(`Couldn't save the mood: ${e.message}`))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <section className="editor-mood" aria-label="Page mood">
+      <label className="h5 mb-0" htmlFor="page-mood">Mood</label>
+      <select id="page-mood" className="form-select" value={mood?.choice ?? ''} disabled={busy} onChange={(e) => pick(e.target.value)}>
+        <option value="">Not set</option>
+        {Object.entries(moods).map(([name, about]) => <option key={name} value={name}>{name}: {about}</option>)}
+      </select>
+      <span className="text-secondary small">
+        {!mood ? 'No mood yet' : mood.by === 'user' ? 'Labeled by you' : `Model's pick: ${(mood.top ?? [[mood.choice, mood.p ?? 0]]).map(([m, p]) => `${m} ${Math.round(p * 100)}%`).join(' · ')}`}
+      </span>
     </section>
   )
 }
@@ -154,22 +168,18 @@ export default function BookEditor({ id, index, onBack }) {
 
   return (
     <div className="container py-3 editor">
-      <div className="d-flex align-items-center gap-2 mb-2 flex-wrap">
-        <h1 className="h4 me-auto mb-0">Edit {book.Name}</h1>
-        <button type="button" className="btn btn-primary" disabled={!dirty || saving} onClick={save}>
-          {saving ? 'Saving...' : dirty ? 'Save' : 'Saved'}
-        </button>
-        <button type="button" className="btn btn-outline-light" onClick={async () => { if (await save()) onBack() }}>Back</button>
+      <div className="editor-head mb-3">
+        <button type="button" className="btn btn-lg btn-outline-light" disabled={saving}
+          onClick={async () => { if (await save()) onBack() }}>{saving ? 'Saving...' : 'Back'}</button>
       </div>
-
-      <p className="mb-3">Page {index + 1} of {pages.length} <span className="text-secondary">({key})</span></p>
 
       <img className="editor-photo" src={`/images/${id}/${page.img}`} alt={`${key} photo`} />
 
       {draft.length === 0 && <p className="text-secondary">No text on this page.</p>}
       {draft.map((l, i) => (
-        <div className={`editor-line${dragging === i ? ' dragging' : ''}`} key={i}>
-          <div className="editor-grip" role="button" tabIndex={0} aria-label={`Move line ${i + 1}: drag, or use the arrow keys`}
+        <SwipeRow className={`editor-line${dragging === i ? ' dragging' : ''}`} key={i} label={`Delete line ${i + 1}`}
+          onDelete={() => change((d) => d.filter((_, j) => j !== i))}>
+          <div className="editor-grip" data-noswipe role="button" tabIndex={0} aria-label={`Move line ${i + 1}: drag, or use the arrow keys`}
             onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDragging(i) }}
             onPointerMove={dragTo} onPointerUp={stopDrag} onPointerCancel={stopDrag}
             onKeyDown={(e) => {
@@ -185,14 +195,13 @@ export default function BookEditor({ id, index, onBack }) {
           </select>
           <textarea className="form-control" rows={2} aria-label={`Line ${i + 1} text`} value={l.Dialogue}
             onChange={(e) => setLine(i, 'Dialogue', e.target.value)} />
-          <div className="editor-tools">
-            <button type="button" className="btn btn-sm btn-outline-danger" aria-label={`Delete line ${i + 1}`}
-              onClick={() => change((d) => d.filter((_, j) => j !== i))}>{TrashIcon}</button>
-          </div>
-        </div>
+        </SwipeRow>
       ))}
       <button type="button" className="btn btn-outline-light mt-2"
         onClick={() => change((d) => [...d, { Character: 'Narrator', Dialogue: '' }])}>+ Add line</button>
+
+      <PageMood id={id} pageKey={key} page={page}
+        onChange={(mood) => setBook((b) => ({ ...b, Pages: { ...b.Pages, [key]: { ...b.Pages[key], mood: mood ?? undefined } } }))} />
 
       <PageSounds id={id} pageKey={key} page={page}
         onChange={(sounds) => setBook((b) => ({ ...b, Pages: { ...b.Pages, [key]: { ...b.Pages[key], sounds } } }))} />

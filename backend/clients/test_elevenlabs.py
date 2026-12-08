@@ -58,7 +58,7 @@ def test_page_path(fake):
         {"setting": None, "lines": [{"line": k, "sound": f"bang {k}", "word": "bang"} for k in range(7)]})
     assert list(sounds.page_sounds(many)["lines"]) == ["0", "3", "6"]
     # Pick again (again = current ids): a fresh LLM call, and the same description is generated anew
-    assert elevenlabs.sound_id("rain", "loop") == "el" + __import__("hashlib").sha1(b"loop|rain").hexdigest()[:12]  # ids unchanged
+    assert elevenlabs.sound_id("rain", "loop") == "el" + __import__("hashlib").sha1(f"{elevenlabs.MODEL_SFX}|loop|rain".encode()).hexdigest()[:12]
     assert elevenlabs.sound_id("rain", "loop", 1) != elevenlabs.sound_id("rain", "loop")
     seeds = []
     bedrock_gpt.chat = lambda m, seed=None, max_tokens=512: seeds.append(seed) or fake_chat(m)

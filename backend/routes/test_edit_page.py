@@ -13,6 +13,7 @@ from backend.routes.books import (PageEdit, PageOrder, delete_page, edit_page, l
 from backend.routes.scan import commit_page, image_name
 import backend.routes.books as books_route
 
+books_route.mood_later = lambda *a: None  # no decision-model calls here
 books_route.pick_later = lambda *a: None  # no LLM / Freesound calls for sound effects here (test_sounds.py)
 
 BOOK = "zz-test-edit"  # throwaway id, deleted at the end

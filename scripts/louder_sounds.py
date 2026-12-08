@@ -8,7 +8,7 @@ import os
 from backend.clients import elevenlabs
 from backend.db import books, lock
 
-CREDITS = {"loop": 40 * elevenlabs.LOOP_SECONDS, "effect": 200}  # per generation (ElevenLabs pricing)
+CREDITS = {"loop": 40 * elevenlabs.LOOP_SECONDS, "effect": 40 * elevenlabs.EFFECT_SECONDS}  # per generation (ElevenLabs pricing)
 
 
 def quiet_sounds(below=elevenlabs.QUIET_DB):

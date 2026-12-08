@@ -19,6 +19,7 @@ from backend.config import ROOT  # also loads .env
 FILE_DIR = os.path.join(ROOT, "output", "sfx") # shared with Freesound
 TTS_DIR = os.path.join(ROOT, "output", "tts", "el")
 MODEL_TTS = "eleven_v4_turbo"
+MODEL_SFX = "eleven_text_to_sound_v3"  # v2 is deprecated (removed March 2027); same price
 ID = re.compile(r"^el[0-9a-f]{12}$")
 # added to every prompt
 # "clearly audible": "quiet"/"soft" descriptions otherwise come out near-silent (-70 dB, below what the player can lift)
@@ -28,12 +29,14 @@ TAIL = {"loop": " Ambience for a gentle children's story, clearly audible at a n
 CONCURRENT = 4
 _slots = threading.BoundedSemaphore(CONCURRENT)
 LOOP_SECONDS = 30 # the API's max; loop=True repeats seamlessly
+EFFECT_SECONDS = 3  # every effect is made this long (40 credits/s); long ones ran over the next line
 _client = None
 
 
 def sound_id(prompt, kind, take=0):
-    """take > 0: another generation of the same prompt (Pick again); 0 keeps the original ids"""
-    key = f"{kind}|{prompt}" + (f"|{take}" if take else "")
+    """take > 0: another generation of the same prompt; the model is in the key, so a new model makes new sounds"""
+    length = f"|{EFFECT_SECONDS}s" if kind == "effect" else ""  # a new length makes new effects; loops keep their ids
+    key = f"{MODEL_SFX}|{kind}{length}|{prompt}" + (f"|{take}" if take else "")
     return "el" + hashlib.sha1(key.encode()).hexdigest()[:12]
 
 
@@ -76,15 +79,15 @@ def generate(prompt, kind, take=0):
         return None
     sid = sound_id(prompt, kind, take)
     sound = {"keyword": prompt, "id": sid, "name": "generated", "user": "ElevenLabs", "license": "ElevenLabs terms",
-             "duration": LOOP_SECONDS if kind == "loop" else None}
+             "duration": LOOP_SECONDS if kind == "loop" else EFFECT_SECONDS}
     path = _path(sid)
     if os.path.isfile(path):
         return sound
     try:
         _connect()
-        extra = {"loop": True, "duration_seconds": LOOP_SECONDS} if kind == "loop" else {}
+        extra = {"loop": True, "duration_seconds": LOOP_SECONDS} if kind == "loop" else {"duration_seconds": EFFECT_SECONDS}
         with _slots:
-            audio = _client.text_to_sound_effects.convert(text=prompt + TAIL[kind], model_id="eleven_text_to_sound_v2",
+            audio = _client.text_to_sound_effects.convert(text=prompt + TAIL[kind], model_id=MODEL_SFX,
                                                           prompt_influence=0.5, output_format="mp3_44100_128", **extra)
             data = b"".join(audio)
         db = level_db(data)

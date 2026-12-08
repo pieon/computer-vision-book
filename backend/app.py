@@ -5,10 +5,10 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import IMG_DIR
-from backend.routes import books, listen, question_acknowledgment, scan, sounds, stats, tts, turn
+from backend.routes import books, listen, mood, question_acknowledgment, scan, sounds, stats, tts, turn
 
 app = FastAPI()
-for feature in (scan, turn, books, sounds, stats, listen, tts, question_acknowledgment):
+for feature in (scan, turn, books, sounds, mood, stats, listen, tts, question_acknowledgment):
     app.include_router(feature.router)
 
 os.makedirs(IMG_DIR, exist_ok=True)

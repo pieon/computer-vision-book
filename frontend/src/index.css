@@ -203,10 +203,17 @@ pre { white-space: pre-wrap; font-size: 13px; background: #000; padding: 12px; b
 
 /* Edit Book */
 /* Edit panel over the reader */
-.reader-edit { position: fixed; inset: 0; z-index: 30; overflow-y: auto; background: var(--bs-body-bg, #212529); }
+.reader-edit { position: fixed; inset: 0; z-index: 30; overflow-y: auto; background: #111; /* same as body */ }
 .editor .editor-photo { display: block; max-width: 100%; max-height: 40vh; margin: 0 auto 16px; border-radius: 8px; }
-.editor .editor-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid #ffffff1f; }
-.editor .editor-line .form-select { flex: 0 1 180px; }
+.editor .editor-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; padding: 10px 0; }
+/* SwipeRow: swipe left to show the delete button; keyboard focus on it opens it too */
+.swipe-row { position: relative; overflow: hidden; border-bottom: 1px solid #ffffff1f; }
+.swipe-row-body { position: relative; background: #111; touch-action: pan-y; transition: transform .2s; }
+.swipe-row-body.open, .swipe-row:has(.swipe-row-delete:focus-visible) .swipe-row-body { transform: translateX(-72px); }
+.swipe-row-delete { position: absolute; inset: 0 0 0 auto; width: 72px; display: grid; place-items: center;
+  border: 0; background: #dc3545; color: #fff; }
+.swipe-row-delete svg { width: 22px; height: 22px; }
+.editor .editor-line .form-select { flex: 0 1 180px; align-self: stretch; }
 .editor .editor-line .form-control { flex: 1 1 260px; }
 .editor .editor-tools { display: flex; gap: 4px; }
 .editor .editor-tools .btn { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; } /* square */
@@ -218,7 +225,7 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
 .editor .editor-grip { flex: 0 0 32px; align-self: stretch; display: grid; place-items: center; min-height: 44px;
   color: #ffffff80; letter-spacing: -3px; cursor: grab; touch-action: none; user-select: none; border-radius: 6px; }
 .editor .editor-grip:hover, .editor .editor-grip:focus-visible { color: #fff; background: #ffffff14; }
-.editor .editor-line.dragging { background: #ffffff14; border-radius: 8px; }
+.editor .editor-line.dragging { background: #262626; border-radius: 8px; }
 .editor .editor-line.dragging .editor-grip { cursor: grabbing; color: #fff; }
 .editor .editor-grip[aria-disabled="true"] { opacity: .35; cursor: default; }
 .editor .pages-row { align-items: center; flex-wrap: nowrap; }
@@ -383,12 +390,13 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
 .reader-settings-menu legend { margin: 0 0 4px; font-size: .8rem; color: #ffffffa0; float: none; width: auto; }
 
 /* Edit Book sounds */
+.editor-mood { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 24px; padding-top: 16px; border-top: 1px solid #ffffff1f; }
+.editor-mood .form-select { flex: 1 1 260px; max-width: 520px; }
 .editor-sounds { margin-top: 24px; padding-top: 16px; border-top: 1px solid #ffffff1f; }
-.editor-sound { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #ffffff14; }
+.editor-sound { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
 .editor-sound-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .editor-sound .btn { flex: none; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; }
 .editor-sound .btn svg { width: 18px; height: 18px; }
-.editor-sound .btn-outline-danger { margin-left: 15px; }
 
 /* Landscape: side by side */
 @media (orientation: landscape) {
@@ -433,7 +441,8 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
   /* Edit Book page: photo left, lines right */
   .editor:has(> .editor-photo) { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 20px; align-items: start; }
   .editor:has(> .editor-photo) > * { grid-column: 2; }
-  .editor:has(> .editor-photo) > .editor-photo { grid-column: 1; grid-row: 1 / span 50; position: sticky; top: 16px; margin: 0;
+  .editor:has(> .editor-photo) > .editor-head { grid-column: 1 / -1; grid-row: 1; } /* Back: top left, above both columns */
+  .editor:has(> .editor-photo) > .editor-photo { grid-column: 1; grid-row: 2 / span 50; position: sticky; top: 16px; margin: 0;
     max-height: calc(100dvh - 32px); }
 
   /* page pick and crop photos: fit the height */
