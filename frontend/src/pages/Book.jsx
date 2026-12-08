@@ -7,7 +7,7 @@ import { loadModes, playEffect, preload, saveModes, setLoop, setLoopLevel, stopA
 import BookEditor from './BookEditor.jsx'
 import PagePick from './PagePick.jsx'
 import CropPhotos from './CropPhotos.jsx'
-import { isRead, readWords, sameWord, soundRead, splitAtPause, talkIn, variants, words } from '../reading.js'
+import { isRead, readWords, sameWord, splitAtPause, talkIn, variants, words } from '../reading.js'
 import { ORB_SURE } from '../fallback.js'
 import { watchTurn } from '../turn.js'
 import { VoiceAgent, agentOf, mouthOpen, READER } from '../components/VoiceAgent.jsx'
@@ -111,6 +111,11 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     if (!tracking.current) {
       if (gap.current) held.current += ` ${text}`
       return
+    }
+    // sound line (Onomatopoeia): any final from the reader counts as read
+    if (tracking.current.sound) {
+      console.log('[track] sound read:', text)
+      return lineRead()
     }
     heard.current += ` ${text}`
     const { variants: lineVariants, line, pageText, img, ahead, next } = tracking.current
@@ -304,7 +309,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     tracking.current = current && !voiceOf(current)
       ? {
           variants: variants(current.Dialogue), line: current.Dialogue, pageText, img: page.img,
-          sound: current.Character === 'Onomatopoeia', // read loosely: see soundRead
+          sound: current.Character === 'Onomatopoeia', // any final reads it: see onText
           // ponytail: look-ahead only to 4+ word lines, so a short "he said." can't jump by accident
           ahead: upcoming.slice(0, 2)
             .filter(({ l }) => words(l.Dialogue).length >= 4).map(({ at, l }) => ({ at, variants: variants(l.Dialogue) })),
