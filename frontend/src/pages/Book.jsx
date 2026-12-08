@@ -87,6 +87,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   const [showText, setShowText] = useState(false)
   const [readAt, setReadAt] = useState([]) // karaoke: positions of the current line's words read
   const [showCam, setShowCam] = useState(true) // camera view; the camera keeps running for page turns either way
+  const [pageView, setPageView] = useState('stage') // page photo: 'stage' (background) | 'thumb' (bottom-left corner)
   const [paused, setPaused] = useState(false)
   const pausedRef = useRef(false)
   useEffect(() => { pausedRef.current = paused }, [paused])
@@ -374,7 +375,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   // background level: eased down once the page is read (image-only pages wait for the turn from the start: full there)
   useEffect(() => { setLoopLevel(turnWait && page?.text.length ? 'turning' : 'full') }, [turnWait]) // eslint-disable-line react-hooks/exhaustive-deps
   const wordSound = useRef(null) // pending word-timed effect
-  const endSound = useRef(null) // reader line's effect, played when the line is read ('pause' mode)
+  const endSound = useRef(null) // reader line's effect, played when the line is read ('pause' and 'end' modes)
   const afterEffect = useRef(null) // that effect's end; the next narrated line waits for it
   function playEnd(why) {
     const sound = endSound.current
@@ -388,7 +389,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     wordSound.current = null
     endSound.current = null
     if (!sound || !current || pausedRef.current) return
-    if (modes.effects === 'pause') { if (!voiceOf(current)) endSound.current = sound; return } // narrated: see the narration effect
+    if (modes.effects === 'pause' || modes.effects === 'end') { if (!voiceOf(current)) endSound.current = sound; return } // narrated: see the narration effect
     if (modes.effects !== 'word') return
     const word = words(sound.word)[0]
     const all = words(current.Dialogue)
@@ -422,7 +423,8 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   }, [index, pages, modes.effects]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Read voiced lines aloud, then move on. With an effect ('pause' mode): the clip up to the pause point,
-  // the effect, then the rest once the effect ends. Waits for a reader line's effect first.
+  // the effect, then the rest once the effect ends. 'end' mode: the effect after the line, then the next line.
+  // Waits for a reader line's effect first.
   const [take, setTake] = useState(0) // Redo voice: fetch the clips again
   const seg = useRef({ from: 0, share: 0 }) // the clip playing, as a share of the line's text (progress bar)
   useEffect(() => {
@@ -432,6 +434,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     const sound = sounds?.lines?.[line]
     const [head, tail] = partsOf(current, sound)
     const split = !!sound && modesRef.current.effects === 'pause'
+    const after = !!sound && modesRef.current.effects === 'end'
     const total = head.length + tail.length || 1
     const start = (text, from) => {
       seg.current = { from, share: text.length / total }
@@ -441,6 +444,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     seg.current = { from: 0, share: 0 }
     narrator.onerror = () => lineDoneRef.current()
     narrator.onended = () => {
+      if (after) return playEffect(sound, 'line end').then(() => { if (!cancelled) lineDoneRef.current() })
       if (!split) return lineDoneRef.current()
       narrator.onended = () => lineDoneRef.current() // after the tail
       seg.current = { from: head.length / total, share: 0 } // the bar holds during the effect
@@ -515,6 +519,9 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
 
   useEffect(() => { lineRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [current, showText])
 
+  // the photo as taken, over the dewarped scan (pages scanned before raw photos were kept have only the scan)
+  const pagePic = page?.img ? { '--page': `url(/images/${id}/raw/${page.img.replace(/\.\w+$/, '.jpg')}) center / cover no-repeat, url(/images/${id}/${page.img})` } : undefined
+
   return (
     <div className="reader">
       <div className="reader-head">
@@ -537,12 +544,19 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
                 <label className="form-check-label" htmlFor="show-cam">Camera view</label>
               </div>
               <fieldset>
+                <legend>Page picture</legend>
+                {[['stage', 'Background'], ['thumb', 'Corner thumbnail']].map(([v, label]) => (
+                  <label className="form-check" key={v}><input className="form-check-input" type="radio" name="page-view"
+                    checked={pageView === v} onChange={() => setPageView(v)} /> {label}</label>
+                ))}
+              </fieldset>
+              <fieldset>
                 <legend>Sounds</legend>
                 <label className="form-check"><input className="form-check-input" type="checkbox" checked={modes.setting}
                   onChange={(e) => setModes({ ...modes, setting: e.target.checked })} /> Page background</label>
                 <fieldset>
                   <legend>Line effects</legend>
-                  {[['off', 'Off'], ['pause', 'At the next pause'], ['word', 'On the word']].map(([v, label]) => (
+                  {[['off', 'Off'], ['pause', 'At the next pause'], ['end', 'After the sentence'], ['word', 'On the word']].map(([v, label]) => (
                     <label className="form-check" key={v}><input className="form-check-input" type="radio" name="sfx-effects"
                       checked={modes.effects === v} onChange={() => setModes({ ...modes, effects: v })} /> {label}</label>
                   ))}
@@ -576,8 +590,9 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
         </div>
       )}
       {/* line cue */}
-      {/* the page photo is the stage's background */}
-      <div className="reader-stage" style={page?.img ? { '--page': `url(/images/${id}/${page.img})` } : undefined}>
+      {/* the page photo: the stage's background, or a thumbnail in the corner (Settings) */}
+      {pagePic && pageView === 'thumb' && <div className="reader-thumb" style={pagePic} aria-hidden="true" />}
+      <div className="reader-stage" style={pageView === 'stage' ? pagePic : undefined}>
         {agents.length > 0 && (
           <div className="reader-cast-wrap">
             {askBook && <p className="reader-cast-bubble" role="status">We want to see the book too!</p>}

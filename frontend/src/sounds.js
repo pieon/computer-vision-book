@@ -1,11 +1,11 @@
 // Reading sound effects via Web Audio (iPad ignores audio.volume). unlockSounds() must run on a tap.
 
-// Sound modes (Sounds menu), kept per device; effects: 'off' | 'pause' (at the next pause point) | 'word'
+// Sound modes (Sounds menu), kept per device; effects: 'off' | 'pause' (at the next pause point) | 'end' (after the sentence) | 'word'
 export const NO_SOUNDS = { setting: false, effects: 'off', cues: false }
 export function loadModes() {
   try {
     const modes = { ...NO_SOUNDS, ...JSON.parse(localStorage.getItem('soundModes')) }
-    if (modes.effects === 'line' || modes.effects === 'end') modes.effects = 'pause' // older settings
+    if (modes.effects === 'line') modes.effects = 'pause' // older settings
     return modes
   } catch { return NO_SOUNDS }
 }

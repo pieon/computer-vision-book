@@ -83,6 +83,9 @@ def add_page(book_id, n, photo, times, corners=None):
     img_dir = os.path.join(IMG_DIR, book_id)
     os.makedirs(img_dir, exist_ok=True)
     img = image_name(book_id, n)
+    os.makedirs(os.path.join(img_dir, "raw"), exist_ok=True)
+    with open(os.path.join(img_dir, "raw", os.path.splitext(img)[0] + ".jpg"), "wb") as f:  # the photo as taken: the reader's stage
+        f.write(photo)
     with tempfile.TemporaryDirectory() as tmp:
         src = os.path.join(tmp, "photo.jpg")
         with open(src, "wb") as f:
