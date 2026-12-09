@@ -1,7 +1,7 @@
 // Reading sound effects via Web Audio (iPad ignores audio.volume). unlockSounds() must run on a tap.
 
 // Sound modes (Sounds menu), kept per device; effects: 'off' | 'pause' (at the next pause point) | 'end' (after the sentence) | 'word'
-export const NO_SOUNDS = { setting: false, effects: 'off', cues: false }
+export const NO_SOUNDS = { setting: false, effects: 'off', cues: false, music: false }
 export function loadModes() {
   try {
     const modes = { ...NO_SOUNDS, ...JSON.parse(localStorage.getItem('soundModes')) }
@@ -14,7 +14,13 @@ export function saveModes(modes) {
 }
 
 const EFFECT = 0.05
-const LOOP = 0.015
+const LOOP = 0.02
+const MUSIC = 0.02 // mood music, under the narrator (tune by ear)
+// Mood change, in seconds (tune by ear): the old track quiets over MUSIC_FADE_OUT; the new one waits MUSIC_GAP,
+// so the change is heard, then rises over MUSIC_FADE_IN
+const MUSIC_FADE_OUT = 3
+const MUSIC_GAP = 1
+const MUSIC_FADE_IN = 3
 const LOOP_TURNING = 0.006 // page read, waiting for the turn: eased down so the page-flip cue covers the change
 const TURNING_FADE = 1.5 // seconds to ease down to it
 const LOOP_DUCK = 0.4 // loop volume x this while a sound effect plays (0.4 = about -8 dB)
@@ -56,7 +62,7 @@ export function micMeter(track) {
 const buffers = new Map() // sound id -> Promise<AudioBuffer>
 function load(sound) {
   if (!buffers.has(sound.id)) {
-    buffers.set(sound.id, fetch(`/sounds/file/${sound.id}.mp3`)
+    buffers.set(sound.id, fetch(sound.url ?? `/sounds/file/${sound.id}.mp3`)
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer() })
       .then((b) => ctx.decodeAudioData(b))
       .catch((e) => { buffers.delete(sound.id); throw e })) // retried next time
@@ -129,9 +135,9 @@ const LEVELS = { full: LOOP, turning: LOOP_TURNING }
 const levelOf = (full) => full * LEVELS[level] / LOOP * (effects.size ? LOOP_DUCK : 1)
 // move the playing loop to its level; fade: time constant in seconds (~95% there after 3x)
 const fitLoop = (fade) => loop?.playing.then(({ gain, full }) => gain.gain.setTargetAtTime(levelOf(full), ctx.currentTime, fade), () => {})
-function fadeOut({ src, gain }) {
-  gain.gain.setTargetAtTime(0, ctx.currentTime, FADE / 3)
-  src.stop(ctx.currentTime + FADE)
+function fadeOut({ src, gain }, seconds = FADE) {
+  gain.gain.setTargetAtTime(0, ctx.currentTime, seconds / 3)
+  src.stop(ctx.currentTime + seconds)
 }
 // Page background loop; null stops it, a new one crossfades
 const LOOP_RETRIES = 3 // a loop that fails to load is tried again this many times,
@@ -160,8 +166,45 @@ export function setLoopLevel(name) {
   level = name
   fitLoop(name === 'turning' ? TURNING_FADE / 3 : 0.1)
 }
+// Mood music: one track per page mood, in output/bgm/<BGM_VERSION>/<BGM_VERSION><name>.mp3
+const BGM_VERSION = 'V1'
+const BGM = { anger: 'Anger', disgust: 'Disgust', fear: 'Fear', happiness: 'Happiness', neutral: 'Neutral',
+  sadness: 'Sadness', 'negative surprise': 'Surprise(Neg)', 'positive surprise': 'Surprise(Pos)' }
+export function musicFor(mood) {
+  const name = BGM[mood] ?? BGM.neutral // no mood yet: neutral
+  return { id: `bgm:${name}`, keyword: `bgm ${mood ?? 'neutral'}`, url: `/bgm/${BGM_VERSION}/${encodeURIComponent(BGM_VERSION + name)}.mp3` }
+}
+let music = null // { sound, playing }
+const tracks = new Set() // music still sounding, fading ones included: stopAll cuts them all
+let era = 0 // bumped by stopAll: music asked for before it stays silent
+// Play the mood track; the same one keeps playing, a new one crossfades, null fades out.
+// ponytail: no retries; borrow setLoop's if loads fail in practice
+export function setMusic(sound) {
+  if (music?.sound.id === sound?.id) return
+  const old = music
+  const mine = era
+  const out = () => { old?.playing.then((h) => { if (era === mine) fadeOut(h, MUSIC_FADE_OUT) }, () => {}) }
+  music = null
+  if (!sound) return out()
+  console.log(`[sfx] music ${sound.keyword}`)
+  const playing = start(sound, MUSIC, true, true)
+  playing.then((h) => {
+    if (era !== mine) return h.src.stop() // loaded after leaving the book
+    tracks.add(h)
+    h.src.onended = () => tracks.delete(h)
+    h.gain.gain.setTargetAtTime(h.full, ctx.currentTime + MUSIC_GAP, MUSIC_FADE_IN / 3)
+  },
+    (e) => { console.log(`[sfx] music ${sound.keyword} failed:`, e); if (music?.playing === playing) music = null })
+  playing.then(out, out) // the old track fades only once the new one plays (or fails to): an overlap, no gap
+  music = { sound, playing }
+}
+// Leaving the book: music stops at once (fades are for mood changes and pauses inside the book)
 export function stopAll() {
   setLoop(null)
+  era++
+  music = null
+  tracks.forEach(({ src }) => src.stop())
+  tracks.clear()
   effects.forEach(({ src }) => src.stop())
   effects.clear()
 }

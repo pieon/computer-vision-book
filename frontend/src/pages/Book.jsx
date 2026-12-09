@@ -3,7 +3,7 @@ import { getBook, getJson, remove, request, ttsUrl } from '../api.js'
 import { snap, startCamera } from '../camera.js'
 import { NextIcon, NextPageIcon, PauseIcon, PlayIcon, PrevIcon, PrevPageIcon, SettingsIcon } from '../components/icons.jsx'
 import { narrator, play } from '../narrator.js'
-import { loadModes, playEffect, preload, saveModes, setLoop, setLoopLevel, stopAll } from '../sounds.js'
+import { loadModes, musicFor, playEffect, preload, saveModes, setLoop, setLoopLevel, setMusic, stopAll } from '../sounds.js'
 import BookEditor from './BookEditor.jsx'
 import PagePick from './PagePick.jsx'
 import CropPhotos from './CropPhotos.jsx'
@@ -377,6 +377,11 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   }, [sounds, nextSounds])
   // keeps playing while waiting for the page turn: image-only pages wait from the start
   useEffect(() => { setLoop(modes.setting && !paused && !confirm && !marking && !finished ? sounds?.setting ?? null : null) }, [modes.setting, paused, confirm, marking, finished, sounds])
+  // Mood music: the page's main mood (mood.choice); one track runs on across pages of the same mood
+  const mood = page && (page.mood?.choice ?? 'neutral')
+  const nextMood = pages?.[index + 1]?.mood?.choice
+  useEffect(() => { if (modes.music) preload([musicFor(nextMood)]) }, [modes.music, nextMood])
+  useEffect(() => { setMusic(modes.music && mood && !paused && !confirm && !marking && !finished ? musicFor(mood) : null) }, [modes.music, mood, paused, confirm, marking, finished])
   // background level: eased down once the page is read (image-only pages wait for the turn from the start: full there)
   useEffect(() => { setLoopLevel(turnWait && page?.text.length ? 'turning' : 'full') }, [turnWait]) // eslint-disable-line react-hooks/exhaustive-deps
   const wordSound = useRef(null) // pending word-timed effect
@@ -559,6 +564,8 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
                 <legend>Sounds</legend>
                 <label className="form-check"><input className="form-check-input" type="checkbox" checked={modes.setting}
                   onChange={(e) => setModes({ ...modes, setting: e.target.checked })} /> Page background</label>
+                <label className="form-check"><input className="form-check-input" type="checkbox" checked={modes.music}
+                  onChange={(e) => setModes({ ...modes, music: e.target.checked })} /> Music (page mood)</label>
                 <fieldset>
                   <legend>Line effects</legend>
                   {[['off', 'Off'], ['pause', 'At the next pause'], ['end', 'After the sentence'], ['word', 'On the word']].map(([v, label]) => (

@@ -33,6 +33,7 @@ export default function Cast({ id, onStart, onBack }) {
   const [boxes, setBoxes] = useState(null) // { character: voice | 'reader' | '' }
   const [firstImg, setFirstImg] = useState({}) // first page they speak on
   const [faces, setFaces] = useState({}) // cropped picture
+  const [lineCount, setLineCount] = useState({}) // lines each character speaks
   const [pageImgs, setPageImgs] = useState([]) // for the cropper
   const [cropping, setCropping] = useState(null)
   const [error, setError] = useState('')
@@ -50,9 +51,13 @@ export default function Cast({ id, onStart, onBack }) {
   useEffect(() => {
     getBook(id)
       .then(({ Characters, Pages }) => {
-        const first = {}
-        for (const p of Object.values(Pages)) for (const l of p.text) first[l.Character] ??= p.img
+        const first = {}, count = {}
+        for (const p of Object.values(Pages)) for (const l of p.text) {
+          first[l.Character] ??= p.img
+          count[l.Character] = (count[l.Character] ?? 0) + 1
+        }
         setFirstImg(first)
+        setLineCount(count)
         setPageImgs(Object.values(Pages).map((p) => p.img))
         setFaces(Object.fromEntries(Characters.filter((c) => c.img).map((c) => [c.Name, c.img])))
         setBoxes(autoCast(Characters.map((c) => c.Name).filter((n) => n !== 'Onomatopoeia'))) // no row: see start()
@@ -171,16 +176,18 @@ export default function Cast({ id, onStart, onBack }) {
       {/* one card per character */}
       {boxes && <div className="cast-cards">{Object.entries(boxes).map(([name, key]) => {
         const agent = key && agentOf(key)
+        const lines = lineCount[name] ?? 0
+        const label = <span className="cast-name">{name}<small className="d-block opacity-75">{lines} line{lines === 1 ? '' : 's'}</small></span>
         return (
           <div className={`cast-card${picked?.row === name ? ' picked' : ''}`} key={name}>
             {name === 'Narrator' // no picture
-              ? <span className="cast-face"><PersonSilhouette className="cast-page cast-silhouette" /><span className="cast-name">{name}</span></span>
+              ? <span className="cast-face"><PersonSilhouette className="cast-page cast-silhouette" />{label}</span>
               : <button type="button" className="cast-face" onClick={() => setCropping(name)}
                 aria-label={faces[name] ? `${name}'s picture. Tap to crop again` : `Crop a picture of ${name}`}>
                 {faces[name] || firstImg[name]
                   ? <img className="cast-page" src={`/images/${id}/${faces[name] || firstImg[name]}`} alt="" loading="lazy" />
                   : <span className="cast-page" />}
-                <span className="cast-name">{name}</span>
+                {label}
                 <span className="cast-face-badge" aria-hidden="true">{faces[name] ? '✎' : '✂'}</span>
               </button>}
             {/* the whole side is the target */}
