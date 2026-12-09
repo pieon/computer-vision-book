@@ -620,7 +620,6 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
           <div className="reader-cue" role="status">
             {voiceOf(current) ? (
               <>
-                {/* next line is the reader's */}
                 {page.text[line + 1] && !voiceOf(page.text[line + 1]) && <p className="reader-cue-note">Your line is coming up.</p>}
                 <progress ref={barRef} className="reader-tts" max={1} value={0} aria-label={`${current.Character} speaking`} />
                 <button type="button" className="reader-redo" disabled={redoing} onClick={redoVoice}

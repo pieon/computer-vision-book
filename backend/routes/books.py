@@ -101,7 +101,7 @@ def edit_page(edit: PageEdit, book_id: str = Path(pattern=BOOK_ID), key: str = P
             raise HTTPException(404, "no such page")
         text = [{"Reading": False, "Character": l.Character, "Dialogue": l.Dialogue} for l in edit.text]
         if text != pages[key]["text"] and (pages[key].get("mood") or {}).get("by") != "user":
-            pages[key].pop("mood", None)  # the lines changed: POST /books/{id}/moods decides it again; a user's label stays
+            pages[key].pop("mood", None)  # the lines changed: decided again in the background (mood_later below); a user's label stays
         pages[key]["text"] = text
         name = doc["book"][0]["Book"]["Name"]
         if key == "Cover":  # the title follows the cover's lines; this is the only way to change it

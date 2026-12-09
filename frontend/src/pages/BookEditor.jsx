@@ -87,7 +87,7 @@ function PageMood({ id, pageKey, page, onChange }) {
       <label className="h5 mb-0" htmlFor="page-mood">Mood</label>
       <select id="page-mood" className="form-select" value={mood?.choice ?? ''} disabled={busy} onChange={(e) => pick(e.target.value)}>
         <option value="">Not set</option>
-        {Object.entries(moods).map(([name, about]) => <option key={name} value={name}>{name}: {about}</option>)}
+        {Object.entries(moods).map(([name, about]) => <option key={name} value={name} title={about}>{about.split(':')[0]}</option>)}
       </select>
       <span className="text-secondary small">
         {!mood ? 'No mood yet' : mood.by === 'user' ? 'Labeled by you' : `Model's pick: ${(mood.top ?? [[mood.choice, mood.p ?? 0]]).map(([m, p]) => `${m} ${Math.round(p * 100)}%`).join(' · ')}`}

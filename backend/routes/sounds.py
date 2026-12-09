@@ -21,21 +21,21 @@ def _page(book_id, key):
     return page
 
 
-@router.post("/books/{book_id}/sounds")
-async def pick_book_sounds(book_id: str = Path(pattern=BOOK_ID), all: bool = False):
-    """Pick sounds for pages without them (all=true: every page). Replies {"picked": n, "failed": n};
-    a failed page stays without sounds, so calling again retries it."""
-    doc = books.find_one({"_id": book_id}, {"book": 1})
-    if not doc:
-        raise HTTPException(404, "no such book")
-    todo = [p for p in doc["book"][0]["Book"]["Pages"].values() if all or "sounds" not in p]
-    failed = 0
-    for p in todo:
-        try:
-            await run_in_threadpool(set_page_sounds, book_id, p["img"], p["text"])
-        except RuntimeError:
-            failed += 1
-    return {"picked": len(todo) - failed, "failed": failed}
+# @router.post("/books/{book_id}/sounds")
+# async def pick_book_sounds(book_id: str = Path(pattern=BOOK_ID), all: bool = False):
+#     """Pick sounds for pages without them (all=true: every page). Replies {"picked": n, "failed": n};
+#     a failed page stays without sounds, so calling again retries it."""
+#     doc = books.find_one({"_id": book_id}, {"book": 1})
+#     if not doc:
+#         raise HTTPException(404, "no such book")
+#     todo = [p for p in doc["book"][0]["Book"]["Pages"].values() if all or "sounds" not in p]
+#     failed = 0
+#     for p in todo:
+#         try:
+#             await run_in_threadpool(set_page_sounds, book_id, p["img"], p["text"])
+#         except RuntimeError:
+#             failed += 1
+#     return {"picked": len(todo) - failed, "failed": failed}
 
 
 @router.post("/books/{book_id}/pages/{key}/sounds/{slot}")
