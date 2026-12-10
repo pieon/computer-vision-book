@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { getBook, getJson, remove, request, ttsUrl } from '../api.js'
 import { snap, startCamera } from '../camera.js'
 import { NextIcon, NextPageIcon, PauseIcon, PlayIcon, PrevIcon, PrevPageIcon, SettingsIcon } from '../components/icons.jsx'
-import { narrator, play } from '../narrator.js'
+import { chorus, narrator, play } from '../narrator.js'
+import { speakersOf } from '../speakers.js'
 import { loadModes, musicFor, playEffect, preload, saveModes, setLoop, setLoopLevel, setMusic, stopAll } from '../sounds.js'
 import BookEditor from './BookEditor.jsx'
 import PagePick from './PagePick.jsx'
@@ -62,7 +63,12 @@ const NEXT_SHOT_MS = 1000 // Next page photo delay, so the hand is gone
 const constraints = { video: { facingMode: 'user', width: { ideal: 4032 }, height: { ideal: 3024 } }, audio: { echoCancellation: true, noiseSuppression: true } }
 // startPage: the page to open on (from Home)
 export default function Book({ id, cast, onBack, startPage = 0 }) {
-  const voiceOf = (l) => cast[l?.Character] || ''
+  // The agent voices of a line: two for a duet ("Bram and Papa"); none if the reader is one of them (their line)
+  const voicesOf = (l) => {
+    const voices = speakersOf(l?.Character ?? '', Object.keys(cast)).map((n) => cast[n] || '')
+    return voices.includes('') ? [] : [...new Set(voices)]
+  }
+  const voiceOf = (l) => voicesOf(l)[0] || ''
   const [pages, setPages] = useState(null) // [{img, text: [{Character, Dialogue}]}]
   const [error, setError] = useState('')
   const [index, setIndex] = useState(startPage)
@@ -239,7 +245,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     else list.push({ voice, agent: agentOf(voice), names: [name] })
     return list
   }, [])
-  const speaking = !turnWait && !finished ? voiceOf(current) : ''
+  const speaking = !turnWait && !finished ? voicesOf(current) : []
   // reader's turn: the voice that just spoke looks down at the reader's waveform
   const handFrom = current && !voiceOf(current) && !turnWait && !finished ? voiceOf(page.text[line - 1]) : ''
 
@@ -262,8 +268,10 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   function skipLine() {
     tracking.current = null
     gap.current = false
-    narrator.onended = narrator.onerror = null
-    narrator.pause()
+    for (const a of [narrator, chorus]) {
+      a.onended = a.onerror = null
+      a.pause()
+    }
     lineDone()
   }
 
@@ -426,8 +434,8 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     [index, index + 1].forEach((at) => (pages?.[at]?.text ?? []).forEach((l, i) => {
       const [head, tail] = voiceOf(l) ? partsOf(l, pages[at].sounds?.lines?.[i]) : ['', '']
       if (at === index && !tail) return
-      for (const text of [head, tail]) {
-        if (text) fetch(ttsUrl(text, voiceOf(l))).catch((e) => console.log('[tts] prefetch failed:', e))
+      for (const text of [head, tail]) for (const voice of voicesOf(l)) {
+        if (text) fetch(ttsUrl(text, voice)).catch((e) => console.log('[tts] prefetch failed:', e))
       }
     }))
   }, [index, pages, modes.effects]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -438,50 +446,63 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   const [take, setTake] = useState(0) // Redo voice: fetch the clips again
   const seg = useRef({ from: 0, share: 0 }) // the clip playing, as a share of the line's text (progress bar)
   useEffect(() => {
-    const voice = voiceOf(current)
-    if (!voice) return
+    // ponytail: two voices at most (narrator + chorus); a third is dropped. More <audio>s if trios show up.
+    const voices = voicesOf(current).slice(0, 2)
+    if (!voices.length) return
+    const players = [narrator, chorus].slice(0, voices.length)
     let cancelled = false
     const sound = sounds?.lines?.[line]
     const [head, tail] = partsOf(current, sound)
     const split = !!sound && modesRef.current.effects === 'pause'
     const after = !!sound && modesRef.current.effects === 'end'
     const total = head.length + tail.length || 1
-    const start = (text, from) => {
+    // `text` in every voice at once; `then` once all have ended (a duet voice that fails counts as ended)
+    const start = (text, from, then) => {
       seg.current = { from, share: text.length / total }
-      narrator.src = `${ttsUrl(text, voice)}${take ? `&r=${take}` : ''}`
-      if (!pausedRef.current) play(narrator)
+      let left = players.length
+      const ended = () => { if (--left === 0) then() }
+      players.forEach((a, k) => {
+        a.onended = ended
+        if (k) a.onerror = ended
+        a.volume = players.length > 1 ? 0.7 : 1 // a duet as loud as one voice
+        a.src = `${ttsUrl(text, voices[k])}${take ? `&r=${take}` : ''}`
+        if (!pausedRef.current) play(a)
+      })
     }
-    seg.current = { from: 0, share: 0 }
-    narrator.onerror = () => lineDoneRef.current()
-    narrator.onended = () => {
+    const headDone = () => {
       if (after) return playEffect(sound, 'line end').then(() => { if (!cancelled) lineDoneRef.current() })
       if (!split) return lineDoneRef.current()
-      narrator.onended = () => lineDoneRef.current() // after the tail
       seg.current = { from: head.length / total, share: 0 } // the bar holds during the effect
       playEffect(sound, 'pause point').then(() => {
         if (cancelled) return
-        if (tail) start(tail, head.length / total)
+        if (tail) start(tail, head.length / total, () => lineDoneRef.current())
         else lineDoneRef.current()
       })
     }
+    seg.current = { from: 0, share: 0 }
+    narrator.onerror = () => lineDoneRef.current()
     const wait = afterEffect.current ?? Promise.resolve()
     afterEffect.current = null
-    wait.then(() => { if (!cancelled) start(head, 0) })
+    wait.then(() => { if (!cancelled) start(head, 0, headDone) })
     return () => {
       cancelled = true
-      narrator.onended = narrator.onerror = null
-      narrator.pause()
+      for (const a of [narrator, chorus]) {
+        a.onended = a.onerror = null
+        a.pause()
+        a.volume = 1
+      }
     }
   }, [current, take]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Redo voice: drop this line's saved clips, then play newly made ones from the start (take: so the audio element fetches again)
   const [redoing, setRedoing] = useState(false)
   async function redoVoice() {
-    const voice = voiceOf(current)
     setRedoing(true)
     narrator.pause()
+    chorus.pause()
     try {
-      await Promise.all(partsOf(current, sounds?.lines?.[line]).filter(Boolean).map((text) => remove(ttsUrl(text, voice))))
+      const texts = partsOf(current, sounds?.lines?.[line]).filter(Boolean)
+      await Promise.all(voicesOf(current).flatMap((voice) => texts.map((text) => remove(ttsUrl(text, voice)))))
       setTake(Date.now())
     } catch (e) {
       console.log('[tts] redo failed:', e)
@@ -503,9 +524,10 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   }
   useEffect(() => {
     if (!voiceOf(current)) return
+    const duet = voicesOf(current).length > 1
     let frame
     const tick = () => {
-      const { currentTime: t, duration: d, ended } = narrator
+      const { currentTime: t, duration: d, ended } = duet && chorus.duration > narrator.duration ? chorus : narrator // the longer clip
       const clip = ended || !Number.isFinite(d) || !d ? 0 : t / d // through the clip playing; mouth shut between clips
       if (barRef.current) barRef.current.value = seg.current.from + seg.current.share * clip
       castRef.current?.style.setProperty('--open', mouthOpen(seg.current.share && clip).toFixed(3))
@@ -522,9 +544,11 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
 
   // Pause/Play the voiced line
   useEffect(() => {
-    if (!voiceOf(current)) return
-    if (paused) narrator.pause()
-    else if (!narrator.ended) play(narrator)
+    const voices = voicesOf(current)
+    for (const a of [narrator, chorus].slice(0, voices.length)) {
+      if (paused) a.pause()
+      else if (!a.ended) play(a)
+    }
   }, [paused]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { lineRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [current, showText])
@@ -610,7 +634,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
             {askBook && <p className="reader-cast-bubble" role="status">We want to see the book too!</p>}
             <div ref={castRef} className={`reader-cast${askBook ? ' looking' : ''}${cheer ? ' cheer' : ''}`}>
               {agents.map(({ voice, agent, names }) => (
-                <div key={voice} className={`reader-cast-item${speaking === voice ? ` speaking${paused ? '' : ' talking'}` : ''}${handFrom === voice ? ' handing' : ''}`}>
+                <div key={voice} className={`reader-cast-item${speaking.includes(voice) ?` speaking${paused ? '' : ' talking'}` : ''}${handFrom === voice ? ' handing' : ''}`}>
                   <VoiceAgent agent={agent} size={76} label={false} />
                   <span className="reader-cast-name">{names.join(', ')}</span>
                 </div>

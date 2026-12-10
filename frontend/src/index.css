@@ -277,7 +277,7 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
 .cast .cast-hint { margin: 12px 0 0; font-size: .9rem; color: #ffffff99; text-align: center; }
 /* voice agent: color --c, size --s, shape --r */
 .cast-agent { display: block; position: relative; width: calc(var(--s, 56px) * var(--w, 1)); height: var(--s, 56px); border-radius: var(--r, 50%);
-  background: radial-gradient(circle at 32% 28%, #fff9 0, var(--c) 42%, color-mix(in srgb, var(--c) 55%, #000) 100%);
+  background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--c), #fff 60%) 0, var(--c) 42%, color-mix(in srgb, var(--c) 55%, #000) 100%);
   box-shadow: 0 0 18px 2px color-mix(in srgb, var(--c) 60%, transparent), inset 0 -6px 14px #0004; }
 .cast-agent-reader { background: radial-gradient(circle at 32% 28%, #fff 0, #f5f5f5 45%, #b9bec6 100%); box-shadow: 0 0 18px 2px #ffffff70, inset 0 -6px 14px #0003; }
 .cast-agent::before, .cast-agent::after { content: ''; position: absolute; top: 38%; width: calc(var(--s, 56px) * .1); height: calc(var(--s, 56px) * .2);

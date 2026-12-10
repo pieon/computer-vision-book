@@ -4,6 +4,7 @@ import Cropper from '../components/Cropper.jsx'
 import { PersonSilhouette, PlayIcon } from '../components/icons.jsx'
 import { narrator, play, unlock } from '../narrator.js'
 import { unlockSounds } from '../sounds.js'
+import { speakersOf } from '../speakers.js'
 import { VoiceAgent, agentOf, agentStyle, mouthOpen, READER, VOICES } from '../components/VoiceAgent.jsx'
 
 const DEFAULTS = { Narrator: 'Aoede' }
@@ -51,16 +52,18 @@ export default function Cast({ id, onStart, onBack }) {
   useEffect(() => {
     getBook(id)
       .then(({ Characters, Pages }) => {
+        const names = Characters.map((c) => c.Name)
         const first = {}, count = {}
-        for (const p of Object.values(Pages)) for (const l of p.text) {
-          first[l.Character] ??= p.img
-          count[l.Character] = (count[l.Character] ?? 0) + 1
+        for (const p of Object.values(Pages)) for (const l of p.text) for (const who of speakersOf(l.Character, names)) {
+          first[who] ??= p.img // a duet line counts for each of them
+          count[who] = (count[who] ?? 0) + 1
         }
         setFirstImg(first)
         setLineCount(count)
         setPageImgs(Object.values(Pages).map((p) => p.img))
         setFaces(Object.fromEntries(Characters.filter((c) => c.img).map((c) => [c.Name, c.img])))
-        setBoxes(autoCast(Characters.map((c) => c.Name).filter((n) => n !== 'Onomatopoeia'))) // no row: see start()
+        // no row for Onomatopoeia (see start()) or a duet ("Bram and Papa" plays both their voices)
+        setBoxes(autoCast(names.filter((n) => n !== 'Onomatopoeia' && speakersOf(n, names).length === 1)))
       })
       .catch((e) => setError(e.message))
   }, [id])
