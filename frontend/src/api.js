@@ -1,6 +1,15 @@
-// All backend requests: check status, parse JSON, readable errors
+// The chosen reader profile ("Who's reading?"), remembered on this device
+let reader = (() => { try { return localStorage.getItem('reader') } catch { return null } })()
+export const getReader = () => reader
+export function setReader(name) {
+  reader = name
+  try { name ? localStorage.setItem('reader', name) : localStorage.removeItem('reader') } catch { /* private mode: not remembered */ }
+}
+
+// All backend requests: check status, parse JSON, readable errors; sends the reader (URL-encoded: any script)
 export async function request(url, options) {
-  const res = await fetch(url, options)
+  const headers = reader ? { ...options?.headers, 'X-Reader': encodeURIComponent(reader) } : options?.headers
+  const res = await fetch(url, { ...options, headers })
   if (!res.ok) {
     const err = new Error(`server error ${res.status}`)
     err.status = res.status

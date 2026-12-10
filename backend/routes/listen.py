@@ -42,4 +42,5 @@ async def listen(ws: WebSocket):
     finally: # one socket = one reading session
         # ponytail: no mic = reading not counted
         minutes = (datetime.now(timezone.utc) - start).total_seconds() / 60
-        reading.insert_one({"bookId": ws.query_params.get("book", ""), "start": start, "minutes": minutes})
+        reading.insert_one({"bookId": book_id, "reader": ws.query_params.get("reader", "").strip(),
+                            "start": start, "minutes": minutes})

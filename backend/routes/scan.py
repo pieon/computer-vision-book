@@ -14,7 +14,7 @@ from typing import Optional
 import cv2
 import numpy as np
 import torch
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 
 from backend.config import IMG_DIR, WEIGHTS
@@ -23,6 +23,7 @@ from backend.pipeline.book.book_builder import book_json, build_page, cover_titl
 from backend.pipeline.book.sounds import prepare_later
 from backend.pipeline.ocr import ocr
 from backend.routes.mood import mood_later
+from backend.routes.readers import reader
 from backend.pipeline.unwarp.unwarp_flip import unwarp_img
 from backend.pipeline.unwarp.utils import IMG_SIZE, load_model
 
@@ -76,7 +77,7 @@ def straighten(path, corners):
     cv2.imwrite(path, cv2.warpPerspective(img, m, (width, height)), [cv2.IMWRITE_JPEG_QUALITY, 95])
 
 
-def add_page(book_id, n, photo, times, corners=None):
+def add_page(book_id, n, photo, times, corners=None, owner=""):
     """Unwarp + OCR one photo and save it as page `n`; OCR runs in parallel, the DB step takes the lock.
     Fills `times`. (None, None) if the book was deleted meanwhile."""
     if book_id in deleted:  # cancelled while this page waited: skip the unwarp and OCR
@@ -98,15 +99,15 @@ def add_page(book_id, n, photo, times, corners=None):
             unwarp_img(model, device, src, IMG_SIZE, os.path.join(img_dir, img), flip=False)
     with timed(times, "ocr"):
         text = ocr(os.path.join(img_dir, img))
-    key, book = commit_page(book_id, n, img, text, times)
+    key, book = commit_page(book_id, n, img, text, times, owner)
     if key: # sounds, clips and mood in the background
         prepare_later(book_id, book[0]["Book"]["Pages"][key])
         mood_later(book_id, key)
     return key, book
 
 
-def commit_page(book_id, n, img, text, times):
-    """Put page `n` into the book doc, in page order, whatever order pages arrive in"""
+def commit_page(book_id, n, img, text, times, owner=""):
+    """Put page `n` into the book doc, in page order, whatever order pages arrive in; `owner` = the reader who scans it"""
     with timed(times, "wait"):  # another page is updating this book's doc
         lock.acquire()
     try:
@@ -132,7 +133,7 @@ def commit_page(book_id, n, img, text, times):
         now = datetime.now(timezone.utc)
         with timed(times, "db_write"):
             books.update_one({"_id": book_id},
-                             {"$set": {"texts": texts, "book": book, "updatedAt": now}, "$setOnInsert": {"createdAt": now},
+                             {"$set": {"texts": texts, "book": book, "updatedAt": now}, "$setOnInsert": {"createdAt": now, "owner": owner},
                               "$push": {"scans": now}},
                              upsert=True)
         return key, book
@@ -188,14 +189,14 @@ async def scan_version(request: Request, book: str = Query(pattern=BOOK_ID), n: 
 
 @router.post("/scan")
 async def scan(request: Request, book: str = Query(pattern=BOOK_ID), n: int = Query(ge=0, le=999),
-               corners: Optional[str] = Query(None, pattern=r"^[0-9.]+(,[0-9.]+){7}$")):
+               corners: Optional[str] = Query(None, pattern=r"^[0-9.]+(,[0-9.]+){7}$"), who: str = Depends(reader)):
     """corners: "x,y" x4 fractions; the photo is straightened to them first"""
     times = {}
     with timed(times, "upload"):  # receiving the photo from the app
         photo = await request.body()
     try:
         key, book_data = await run_in_threadpool(add_page, book, n, photo, times,
-                                                     [float(v) for v in corners.split(",")] if corners else None)  # torch + OCR are slow and blocking
+                                                     [float(v) for v in corners.split(",")] if corners else None, who)  # torch + OCR are slow and blocking
     except Exception as e:  # OCR/network failure: tell the app (it retries once)
         traceback.print_exc()
         report(book, f"page {n} FAILED", times)

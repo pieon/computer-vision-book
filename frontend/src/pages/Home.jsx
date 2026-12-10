@@ -77,7 +77,7 @@ function ReadingChart({ minutes }) {
 }
 
 // Home: reading streak, reading time, and the last book read
-export default function Home({ onHome, onLibrary, onScan, onOpenBook }) {
+export default function Home({ onHome, onLibrary, onScan, onOpenBook, reader, onSwitch }) {
   const [stats, setStats] = useState(null)
   const [error, setError] = useState('')
 
@@ -107,6 +107,7 @@ export default function Home({ onHome, onLibrary, onScan, onOpenBook }) {
   return (
     <div className="home">
       <h1 className="home-title">Home</h1>
+      <p className="home-reader">Reading as <strong>{reader}</strong> · <button type="button" onClick={onSwitch}>Switch reader</button></p>
       {error && <div className="alert alert-danger">Couldn't load your stats: {error}</div>}
 
       <section className="home-card" aria-labelledby="home-week">

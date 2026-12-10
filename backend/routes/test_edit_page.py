@@ -39,10 +39,10 @@ arc.chat = offline  # speakers from the rules alone (book_builder falls back to 
 
 try:
     books.delete_one({"_id": BOOK})
-    commit_page(BOOK, 0, "page_001.png", "The Big Day", {})
+    commit_page(BOOK, 0, "page_001.png", "The Big Day", {}, "zz-reader")
     commit_page(BOOK, 1, "page_002.png", '"Who?" She looked around.', {})
     before = books.find_one({"_id": BOOK})["book"][0]["Book"]["Pages"]["Cover"]
-    row = lambda: next(r for r in list_books() if r["id"] == BOOK)  # noqa: E731
+    row = lambda: next(r for r in list_books("zz-reader") if r["id"] == BOOK)  # noqa: E731
     assert row()["unknown"] == [2], row()  # "Who?" has no speaker tag and no names are known -> Unknown on page 2
 
     book = edit_page(PageEdit(text=[{"Character": " Zoe ", "Dialogue": '"Who is there?"'},

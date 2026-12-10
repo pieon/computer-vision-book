@@ -83,6 +83,13 @@ pre { white-space: pre-wrap; font-size: 13px; background: #000; padding: 12px; b
 .home .home-dot-on { background: var(--home-accent); border-color: var(--home-accent); }
 .home .home-today { color: #eee; font-weight: 700; }
 .home .home-today .home-dot { outline: 2px solid #eee; outline-offset: 2px; }
+.home .home-reader { margin: 0; color: var(--home-muted); }
+.home .home-reader button { padding: 0; border: 0; background: none; color: #5b9bff; }
+
+/* Who's reading? */
+.readers-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.readers-list .btn { width: 100%; padding: 14px; font-size: 1.2rem; text-align: left; }
+.readers-add { display: grid; gap: 10px; }
 .home .home-chart { position: relative; margin-top: 8px; }
 .home > * { min-width: 0; }
 .home .home-chart svg { display: block; width: 100%; overflow: visible; touch-action: pan-y; }

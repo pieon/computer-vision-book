@@ -5,15 +5,16 @@ import time
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Path, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field, StringConstraints
 
 from backend.config import IMG_DIR
-from backend.db import BOOK_ID, books, deleted, lock
+from backend.db import BOOK_ID, books, deleted, lock, readers
 from backend.pipeline.book.book_builder import book_json, cover_title, page_key
 from backend.clients import elevenlabs, freesound
 from backend.pipeline.book.sounds import pick_later, voiced_lines
 from backend.routes.mood import mood_later
+from backend.routes.readers import reader
 from backend.routes.scan import version_paths
 from backend.routes.sounds import CUES
 from backend.routes.tts import VOICES, clip_path
@@ -44,9 +45,10 @@ class Reading(BaseModel):
 
 
 @router.get("/books")
-def list_books():
-    """Library tiles, newest first; unknown = page numbers with an "Unknown" speaker"""
+def list_books(who: str = Depends(reader)):
+    """This reader's library tiles, newest first; unknown = page numbers with an "Unknown" speaker"""
     rows = list(books.aggregate([
+        {"$match": {"owner": who}},
         {"$sort": {"createdAt": -1}},
         {"$project": {"_id": 0, "id": "$_id", "name": {"$first": "$book.Book.Name"},
                       "pages": {"$size": {"$filter": {"input": "$texts", "cond": {"$ne": ["$$this", None]}}}},  # pages done so far, "createdAt": 1,
@@ -70,11 +72,12 @@ def get_book(book_id: str = Path(pattern=BOOK_ID)):
 
 
 @router.put("/books/{book_id}/reading", status_code=204)
-def save_reading(r: Reading, book_id: str = Path(pattern=BOOK_ID)):
-    """Save where reading is and the voices, for Home's Last Read Book"""
-    done = books.update_one({"_id": book_id}, {"$set": {"lastRead": {**r.model_dump(), "at": datetime.now(timezone.utc)}}})
-    if not done.matched_count:
+def save_reading(r: Reading, book_id: str = Path(pattern=BOOK_ID), who: str = Depends(reader)):
+    """Save where this reader is and the voices, for their Home's Last Read Book"""
+    if not books.count_documents({"_id": book_id}, limit=1):
         raise HTTPException(404, "no such book")
+    readers.update_one({"_id": who}, {"$set": {"lastRead": {**r.model_dump(), "book": book_id, "at": datetime.now(timezone.utc)}}},
+                       upsert=True)
 
 
 @router.get("/books/{book_id}/progress")

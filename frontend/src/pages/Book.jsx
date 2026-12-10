@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { getBook, getJson, remove, request, ttsUrl } from '../api.js'
+import { getBook, getJson, getReader, remove, request, ttsUrl } from '../api.js'
 import { snap, startCamera } from '../camera.js'
 import { NextIcon, NextPageIcon, PauseIcon, PlayIcon, PrevIcon, PrevPageIcon, SettingsIcon } from '../components/icons.jsx'
 import { narrator, play } from '../narrator.js'
@@ -16,7 +16,7 @@ import { MicWave } from '../components/MicWave.jsx'
 // Stream the mic to /listen (Deepgram). Returns a stop function.
 function listen(mic, reading, book, onText) {
   let recorder
-  const query = new URLSearchParams({ reading, book }) // book: for Home's reading time
+  const query = new URLSearchParams({ reading, book, reader: getReader() ?? '' }) // book, reader: for Home's reading time
   const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/listen?${query}`)
   socket.onopen = () => {
     console.log('[stt] connected')
@@ -91,7 +91,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   const [paused, setPaused] = useState(false)
   const pausedRef = useRef(false)
   useEffect(() => { pausedRef.current = paused }, [paused])
-  const reading = useRef(`${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}_${id}`)
+  const reading = useRef(`${getReader()}_${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}_${id}`)
 
   // Track the reading progress.
   function onText(text, final) {
