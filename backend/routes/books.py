@@ -22,7 +22,7 @@ router = APIRouter()
 
 
 class Line(BaseModel):
-    Character: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    Character: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]  # room for a group
     Dialogue: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
 

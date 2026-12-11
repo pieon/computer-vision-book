@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { getBook, getJson, remove, request, ttsUrl } from '../api.js'
 import { snap, startCamera } from '../camera.js'
 import { NextIcon, NextPageIcon, PauseIcon, PlayIcon, PrevIcon, PrevPageIcon, SettingsIcon } from '../components/icons.jsx'
-import { chorus, narrator, play } from '../narrator.js'
+import { narrator, play, singers } from '../narrator.js'
 import { speakersOf } from '../speakers.js'
 import { loadModes, musicFor, playEffect, preload, saveModes, setLoop, setLoopLevel, setMusic, stopAll } from '../sounds.js'
 import BookEditor from './BookEditor.jsx'
@@ -33,7 +33,7 @@ function listen(mic, reading, book, onText) {
   }
   socket.onmessage = (e) => {
     const { transcript, final } = JSON.parse(e.data)
-    console.log('[stt]', final ? 'final:' : 'interim:', transcript)
+    console.log('[stt]', final === 'end' ? 'utterance end' : final ? 'final:' : 'interim:', transcript)
     onText(transcript, final)
   }
   socket.onclose = (e) => console.log('[stt] closed', e.code)
@@ -80,6 +80,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   const heard = useRef('')
   const gap = useRef(false) // line just read, next one not tracked yet
   const held = useRef('') // speech in that gap, replayed on the next line
+  const early = useRef([]) // words of a short line read on an interim: its final repeats them, so they are dropped there
   const pageDone = useRef(null)
   const lineDoneRef = useRef(null)
   const [turnWait, setTurnWait] = useState(false) // waiting for the real page turn
@@ -107,11 +108,30 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       playEffect(ws.sound, `said "${ws.word}"`)
     }
     if (tracking.current && !pausedRef.current) setReadAt(readWords(tracking.current.line, `${heard.current} ${text}`))
+    // Short line (3 words or fewer), every word heard exactly in an interim: read now. Deepgram can hold a
+    // short final 1-3 s ("he said" repeated as an interim); a long line tolerates a misheard word, so it waits.
+    const t = tracking.current
+    if (!final && t && !t.sound && !pausedRef.current && t.variants[0].length <= 3) {
+      const r = isRead(t.variants, `${heard.current} ${text}`)
+      if (r.read && !r.missed.length && r.matches.every((m) => m.book === m.heard)) {
+        console.log('[track] read on interim:', text)
+        early.current = words(text)
+        return lineRead()
+      }
+    }
     if (!final || pausedRef.current) return
+    if (early.current.length) { // the final of a line read on an interim: keep only what came after it
+      const said = words(text)
+      let k = 0
+      while (k < early.current.length && k < said.length && sameWord(early.current[k], said[k])) k++
+      early.current = []
+      text = said.slice(k).join(' ')
+      if (!text) return
+    }
     if (!tracking.current && pageDone.current) { // page done: speech is talk
       const said = words(text)
       console.log('[track] page done | talk:', text)
-      if (said.length >= 2) askQuestion({ ...pageDone.current, unmatched: said.join(' ') })
+      if (said.length >= 2) utter.current.ask = pageDone.current
       return
     }
     if (!tracking.current) {
@@ -132,7 +152,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       result.matches.map((m) => (m.book === m.heard ? m.book : `${m.book}~${m.heard}`)).join(' '),
       ' | not the line:', result.unmatched.join(' '), ' | talk:', extra.join(' '),
       jump ? `| jumped to line ${jump.at + 1}` : '')
-    if (extra.length) askQuestion({ line, pageText, img, unmatched: extra.join(' ') })
+    if (extra.length) utter.current.ask = { line, pageText, img } // asked at the utterance's end
     if (!result.read && !jump) return
     lineRead(jump?.at, !result.read)
   }
@@ -152,16 +172,29 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     setTimeout(() => { setCheer(false); lineDoneRef.current(jumpTo) }, 700)
   }
 
+  // One spoken thought = the finals until Deepgram's UtteranceEnd (1 s with no words). Any talk in it: ask about all of it.
+  const utter = useRef({ text: '', ask: null }) // ask = context (line, pageText, img) of its latest talk
+  function onStt(text, final) {
+    if (final === 'end') return sendUtterance()
+    if (final && !pausedRef.current) utter.current.text += ` ${text}` // here, not in onText: held speech replays through onText
+    onText(text, final)
+  }
+  function sendUtterance() {
+    const { text, ask } = utter.current
+    utter.current = { text: '', ask: null }
+    if (ask) askQuestion({ ...ask, said: text.trim() })
+  }
+
   // Follow-up question, in the background
   const asking = useRef(false)
-  function askQuestion({ line, pageText, img, unmatched }) {
-    if (asking.current) return console.log('[question] skipped, one is already on its way:', unmatched)
+  function askQuestion({ line, pageText, img, said }) {
+    if (asking.current) return console.log('[question] skipped, one is already on its way:', said)
     asking.current = true
     const forPage = pageId.current
     request('/question', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ page_text: pageText, line, book: id, page_img: img, unmatched, asked: asked.current, reading: reading.current }),
+      body: JSON.stringify({ page_text: pageText, line, book: id, page_img: img, said, asked: asked.current, reading: reading.current }),
     })
       .then(({ question: q }) => {
         console.log('[question]', q || '(none)')
@@ -223,7 +256,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     const stopCamera = startCamera(
       videoRef.current,
       constraints,
-      (s) => { setCamStatus(''); setMic(s.getAudioTracks()[0]); stopListening = listen(s.getAudioTracks()[0], reading.current, id, onText) },
+      (s) => { setCamStatus(''); setMic(s.getAudioTracks()[0]); stopListening = listen(s.getAudioTracks()[0], reading.current, id, onStt) },
       (e) => { setCamStatus(`Camera/mic unavailable: ${e.name}`); console.log('[mic] failed:', e) },
     )
     return () => {
@@ -268,7 +301,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   function skipLine() {
     tracking.current = null
     gap.current = false
-    for (const a of [narrator, chorus]) {
+    for (const a of singers) {
       a.onended = a.onerror = null
       a.pause()
     }
@@ -318,9 +351,8 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       ? {
           variants: variants(current.Dialogue), line: current.Dialogue, pageText, img: page.img,
           sound: current.Character === 'Onomatopoeia', // any final reads it: see onText
-          // ponytail: look-ahead only to 4+ word lines, so a short "he said." can't jump by accident
-          ahead: upcoming.slice(0, 2)
-            .filter(({ l }) => words(l.Dialogue).length >= 4).map(({ at, l }) => ({ at, variants: variants(l.Dialogue) })),
+          // the next 2 lines, any length: reading one skips ahead to it
+          ahead: upcoming.slice(0, 2).map(({ at, l }) => ({ at, variants: variants(l.Dialogue) })),
           // next lines as one text, short ones too: reading them is not talk
           next: variants(upcoming.map(({ l }) => l.Dialogue).join(' ')),
         }
@@ -336,6 +368,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   useEffect(() => {
     pageId.current++
     asked.current = []
+    utter.current = { text: '', ask: null }
     pageDone.current = null
     setQuestion(null)
     setTurnWait(false)
@@ -446,10 +479,9 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   const [take, setTake] = useState(0) // Redo voice: fetch the clips again
   const seg = useRef({ from: 0, share: 0 }) // the clip playing, as a share of the line's text (progress bar)
   useEffect(() => {
-    // ponytail: two voices at most (narrator + chorus); a third is dropped. More <audio>s if trios show up.
-    const voices = voicesOf(current).slice(0, 2)
+    const voices = voicesOf(current).slice(0, singers.length) // a group: every voice at once
     if (!voices.length) return
-    const players = [narrator, chorus].slice(0, voices.length)
+    const players = singers.slice(0, voices.length)
     let cancelled = false
     const sound = sounds?.lines?.[line]
     const [head, tail] = partsOf(current, sound)
@@ -464,7 +496,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       players.forEach((a, k) => {
         a.onended = ended
         if (k) a.onerror = ended
-        a.volume = players.length > 1 ? 0.7 : 1 // a duet as loud as one voice
+        a.volume = 1 / Math.sqrt(players.length) // a group about as loud as one voice
         a.src = `${ttsUrl(text, voices[k])}${take ? `&r=${take}` : ''}`
         if (!pausedRef.current) play(a)
       })
@@ -486,7 +518,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     wait.then(() => { if (!cancelled) start(head, 0, headDone) })
     return () => {
       cancelled = true
-      for (const a of [narrator, chorus]) {
+      for (const a of singers) {
         a.onended = a.onerror = null
         a.pause()
         a.volume = 1
@@ -498,8 +530,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   const [redoing, setRedoing] = useState(false)
   async function redoVoice() {
     setRedoing(true)
-    narrator.pause()
-    chorus.pause()
+    singers.forEach((a) => a.pause())
     try {
       const texts = partsOf(current, sounds?.lines?.[line]).filter(Boolean)
       await Promise.all(voicesOf(current).flatMap((voice) => texts.map((text) => remove(ttsUrl(text, voice)))))
@@ -524,10 +555,11 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   }
   useEffect(() => {
     if (!voiceOf(current)) return
-    const duet = voicesOf(current).length > 1
+    const players = singers.slice(0, voicesOf(current).length)
     let frame
     const tick = () => {
-      const { currentTime: t, duration: d, ended } = duet && chorus.duration > narrator.duration ? chorus : narrator // the longer clip
+      // the longest clip of the line's voices
+      const { currentTime: t, duration: d, ended } = players.reduce((a, b) => ((b.duration || 0) > (a.duration || 0) ? b : a))
       const clip = ended || !Number.isFinite(d) || !d ? 0 : t / d // through the clip playing; mouth shut between clips
       if (barRef.current) barRef.current.value = seg.current.from + seg.current.share * clip
       castRef.current?.style.setProperty('--open', mouthOpen(seg.current.share && clip).toFixed(3))
@@ -545,7 +577,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   // Pause/Play the voiced line
   useEffect(() => {
     const voices = voicesOf(current)
-    for (const a of [narrator, chorus].slice(0, voices.length)) {
+    for (const a of singers.slice(0, voices.length)) {
       if (paused) a.pause()
       else if (!a.ended) play(a)
     }

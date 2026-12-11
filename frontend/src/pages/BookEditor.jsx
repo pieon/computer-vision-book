@@ -141,8 +141,8 @@ export default function BookEditor({ id, index, onBack }) {
 
   function pickSpeaker(i, value) {
     if (value !== NEW) return setLine(i, 'Character', value)
-    const name = window.prompt('New character name')?.trim()
-    if (name) setLine(i, 'Character', name.slice(0, 40))
+    const name = window.prompt('New character name (several speaking together: "Teacher, Principal and Mom")')?.trim()
+    if (name) setLine(i, 'Character', name.slice(0, 150))
   }
 
   // Save if changed; false if it failed

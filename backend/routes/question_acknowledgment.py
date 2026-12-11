@@ -22,8 +22,8 @@ Style requirements:
 
 Task: Your task is to generate ONE question to keep the parent-child pair engaged. The question must be one of the following category.
 
-The pair just read <line_read> aloud and also said the words in <child_extra_words> (words not in the line).
-If the extra words are fillers, noise, mishearings of the line, or unrelated chatter, return {"question": ""}.
+The pair just read <line_read> aloud. <child_said> is everything heard in that moment; it may include parts of <line_read> (sometimes misheard). Ignore those parts.
+If what is left is fillers, noise, or unrelated chatter, return {"question": ""}.
 Do not restate what the pair said.
 
 Completion: A fill-in-the-blank prompt. Take a sentence from the current page and replace one word or short phrase with a blank for the child to complete. Prefer words that repeat in the story, rhyme, or match something visible in the illustration. Use the sentence as written in the text; do not paraphrase it.
@@ -41,7 +41,7 @@ Examples:
 - "What do you think will happen next?"
 - "Tell me what is happening in this picture."
 
-Wh: Ask a who, what, when, where, why, or how question that asks further questions based on <child_extra_words>.
+Wh: Ask a who, what, when, where, why, or how question that asks further questions based on <child_said>.
 Examples:
 - "Why did you feel shy in front of your friend?"
 - "How did you dance during the play?"
@@ -64,7 +64,7 @@ Output JSON only. No explanation, no preface:
 class Heard(BaseModel):
     page_text: str
     line: str
-    unmatched: str
+    said: str  # everything heard in the utterance, line parts included
     asked: list[str] = []
     reading: str = ""  # reading id from Book.jsx, for backend/reading_log.py
     book: str = "" # page_img: sent to GPT as the illustration
@@ -88,7 +88,7 @@ def illustration(book, page_img):
 def question(h: Heard):
     asked = "\n".join(f'- "{q}"' for q in h.asked)
     user = (f"<current_page>\n{h.page_text}\n</current_page>\n<line_read>\n{h.line}\n</line_read>\n"
-            f"<child_extra_words>\n{h.unmatched}\n</child_extra_words>\n"
+            f"<child_said>\n{h.said}\n</child_said>\n"
             f"<generated_question_list>\n{asked}\n</generated_question_list>")
     reading_log.log(h.reading, "gpt sent", "\n" + user)
     image, why_not = illustration(h.book, h.page_img)

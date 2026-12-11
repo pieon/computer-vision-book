@@ -29,7 +29,8 @@ async def listen(ws: WebSocket):
     reading_log.log(reading_id, "keyterms", ", ".join(terms))
 
     def on_text(text, final):
-        reading_log.log(reading_id, f"deepgram {'final' if final else 'interim'}", text)
+        kind = "utterance end" if final == "end" else "final" if final else "interim"
+        reading_log.log(reading_id, f"deepgram {kind}", text)
         return ws.send_json({"transcript": text, "final": final})
 
     try:

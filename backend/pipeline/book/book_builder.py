@@ -183,6 +183,7 @@ Who speaks each quoted line ({", ".join(map(str, quotes)) or "none"})? And which
 - Use a known character's name exactly as listed when it's them; work out "he"/"she" from the story.
 - A new paragraph of speech usually means a different speaker; untagged back-to-back replies usually alternate between the people talking.
 - If someone not in the list speaks and the text names or describes them, give a short name ("Manager", "Mother").
+- If several speak a line together, list them all: "Zoe and Clara", "Zoe, Clara and Mother".
 - If you can't tell, use "Unknown".
 Reply with only a JSON object from line number to speaker, for the quoted lines and the sound lines, e.g. {{"0": "Zoe", "2": "Clara", "3": "{SOUND}"}}."""
     try:
@@ -193,7 +194,7 @@ Reply with only a JSON object from line number to speaker, for the quoted lines 
         return None
     known = {n.lower(): n for n in names} | {SOUND.lower(): SOUND}
     out = {int(k): known.get(v.strip().lower(), v.strip()) for k, v in found.items()
-           if str(k).isdigit() and int(k) < len(lines) and isinstance(v, str) and 0 < len(v.strip()) <= 40
+           if str(k).isdigit() and int(k) < len(lines) and isinstance(v, str) and 0 < len(v.strip()) <= 150
            and v.strip().lower() != "unknown"}
     return {i: v for i, v in out.items() if i in quotes or v == SOUND}  # narration: only a sound label counts
 
