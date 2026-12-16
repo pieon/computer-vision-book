@@ -178,17 +178,20 @@ pre { white-space: pre-wrap; font-size: 13px; background: #000; padding: 12px; b
 .reader .reader-line.reader-current { opacity: 1; background: #26324a; }
 .reader .reader-line p { margin: 0; }
 .reader .reader-said { color: #ff9f43; transition: color 0.15s; } /* karaoke: words read */
-/* the question: Orange Opal under a speech bubble, a button that plays it */
-.reader .reader-asker { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 0; border: 0;
-  background: none; color: inherit; font: inherit; cursor: pointer; }
-/* the bubble shrinks to "?": the words fade out, the width closes in, the "?" fades in. Tune the widths/timings by eye. */
-.reader-ask-bubble { display: grid; grid-template-columns: minmax(0, 1fr); white-space: nowrap; max-width: 12em;
-  transition: max-width .6s ease-in-out; }
-.reader-ask-bubble.short { max-width: 3em; }
-.reader-ask-bubble > span { grid-area: 1 / 1; overflow: hidden; text-align: center; transition: opacity .3s ease; }
-.reader-ask-short { opacity: 0; }
-.reader-ask-bubble.short .reader-ask-long { opacity: 0; }
-.reader-ask-bubble.short .reader-ask-short { opacity: 1; transition-delay: .35s; }
+/* the question: a "?" circle that widens into a pill, then the "?" fades out as the text fades in (one spot); closing runs it backwards.
+   Radius 30px: a circle at 60x60, a pill when wider. Shaded like a voice agent (.cast-agent), in light blue. Tune the color and timings by eye. */
+.reader .reader-question { --c: #cfe0ff; display: grid; align-items: start; max-width: 60px; max-height: 60px; padding: 0;
+  overflow: hidden; border: 0; border-radius: 30px; color: #000; text-align: left; cursor: pointer;
+  background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--c), #fff 60%) 0, var(--c) 42%, color-mix(in srgb, var(--c) 55%, #000) 100%);
+  box-shadow: inset 0 -6px 14px #0004; transition: max-width .4s ease-in-out .15s, max-height .4s ease-in-out .15s; }
+.reader .reader-question.open { max-width: min(28em, 85vw); max-height: 12em;
+  transition: max-width .4s ease-in-out, max-height .4s ease-in-out; }
+.reader-question-mark, .reader-question-text { grid-area: 1 / 1; }
+.reader-question-mark { width: 60px; line-height: 60px; font-size: 1.9rem; font-weight: 700; text-align: center; transition: opacity .15s; }
+.reader-question.open .reader-question-mark { opacity: 0; transition: opacity .15s; } /* gone at once, as the pill starts to widen */
+.reader-question-text { width: max-content; max-width: min(24em, 75vw); padding: 14px 22px;
+  font-size: 1.1rem; font-weight: 600; opacity: 0; transition: opacity .15s; }
+.reader-question.open .reader-question-text { opacity: 1; transition: opacity .25s ease .35s; }
 .reader .reader-speaker { display: block; font-family: system-ui, sans-serif; font-size: 0.75rem; font-weight: 600;
   letter-spacing: 0.05em; text-transform: uppercase; color: #9a9a9a; }
 /* page thumbnail + camera view: a row above the stage. Tune the size by eye. */
@@ -384,7 +387,7 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
 @keyframes me-glow { 50% { box-shadow: 0 0 36px 12px #ffffffa0, inset 0 -6px 14px #0003; } }
 @keyframes me-bounce { 30% { transform: translateY(-22px) scale(1.05, .95); } 55% { transform: translateY(0) scale(1.08, .9); } 75% { transform: translateY(-8px); } }
 @keyframes cast-blink-now { 50% { transform: scaleY(.1); } }
-@media (prefers-reduced-motion: reduce) { .reader-cast-item { transition: none; } .reader-cast-bubble { animation: none; } .reader-ask-bubble, .reader-ask-bubble > span { transition: none; } .reader .reader-book-bubble { transition: opacity .3s; scale: 1; }
+@media (prefers-reduced-motion: reduce) { .reader-cast-item { transition: none; } .reader-question, .reader-question * { transition: none !important; } .reader-cast-bubble { animation: none; } .reader .reader-book-bubble { transition: opacity .3s; scale: 1; }
   .talking .cast-agent-mouth { animation: none; transform: scaleY(.5); transition: none; }
   .reader .reader-wave, .reader-me .cast-agent, .reader-me.cheer .cast-agent, .reader-cast.cheer .cast-agent::before, .reader-cast.cheer .cast-agent::after { animation: none; } }
 

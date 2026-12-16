@@ -13,7 +13,6 @@ import { ORB_SURE } from '../fallback.js'
 import { watchTurn } from '../turn.js'
 import { VoiceAgent, agentOf, mouthOpen, READER } from '../components/VoiceAgent.jsx'
 
-const OPAL = agentOf('Aoede') // Orange Opal asks the follow-up questions
 import { MicWave } from '../components/MicWave.jsx'
 
 // Stream the mic to /listen (Deepgram). Returns a stop function.
@@ -451,27 +450,19 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   useEffect(() => { if (finished && modes.cues) playEffect(cuesRef.current.end, 'cue: book finished') }, [finished]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (askBook && modes.cues) playEffect(cuesRef.current.ask, 'cue: see the book') }, [askBook]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Tap Orange Opal to hear the question, in her voice; she talks while it plays
-  const questionAudio = useRef(null)
-  const [questionPlaying, setQuestionPlaying] = useState(false)
-  const [questionHint, setQuestionHint] = useState(false) // bubble: "I have a question!" for 4 s, then shrinks to "?"
-  useEffect(() => {
-    if (!question) return
-    const audio = questionAudio.current = new Audio(ttsUrl(question, OPAL.voice))
-    audio.onplaying = () => setQuestionPlaying(true)
-    audio.onpause = () => setQuestionPlaying(false)
-    audio.onended = () => setQuestion(null) // asked: Opal leaves
-    setQuestionHint(false)
-    const t = setTimeout(() => setQuestionHint(true), 4000)
-    return () => { clearTimeout(t); audio.pause() }
-  }, [question])
-  // Music and background dip while a line is spoken (an AI voice, or the reader's whole turn) or Opal asks
-  useEffect(() => { setVoiceDuck((!!current && !turnWait && !finished) || questionPlaying) }, [current, turnWait, finished, questionPlaying])
-  function playQuestion() {
-    const audio = questionAudio.current
-    audio.currentTime = 0
-    play(audio)
+  // The question shows as a "?" button; tapping it shows the text (not spoken)
+  const [questionOpen, setQuestionOpen] = useState(false)
+  const shownQuestion = question || (import.meta.env.DEV ? 'Sample' : null) // dev server: always a question, to see the button
+  // Second tap closes it; a real question then goes away once the pill has shrunk back (index.css: .15s fade + .4s shrink)
+  function toggleQuestion() {
+    if (!questionOpen) return setQuestionOpen(true)
+    setQuestionOpen(false)
+    const q = question
+    if (q) setTimeout(() => setQuestion((cur) => (cur === q ? null : cur)), 550) // a newer question stays
   }
+  useEffect(() => setQuestionOpen(false), [question])
+  // Music and background dip while a line is spoken (an AI voice, or the reader's whole turn)
+  useEffect(() => { setVoiceDuck(!!current && !turnWait && !finished) }, [current, turnWait, finished])
 
   // Generate narration ahead: the next page's lines, and this page's split clips (whole lines are made at scan time)
   useEffect(() => {
@@ -672,6 +663,14 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
         </div>
       </div>
       <div className="reader-stage" style={pageView === 'stage' ? pagePic : undefined}>
+        {/* a follow-up question: a "?" circle; tapping it widens into a pill with the question */}
+        {shownQuestion && (
+          <button type="button" className={`reader-question${questionOpen ? ' open' : ''}`} aria-expanded={questionOpen}
+            aria-label={questionOpen ? undefined : 'Show the question'} onClick={toggleQuestion}>
+            <span className="reader-question-mark" aria-hidden="true">?</span>
+            <span className="reader-question-text" aria-hidden={!questionOpen}>{shownQuestion}</span>
+          </button>
+        )}
         {agents.length > 0 && (
           <div className="reader-cast-wrap">
             <p className={`reader-cast-bubble reader-book-bubble${askBook ? ' shown' : ''}`} role="status" aria-hidden={!askBook}>
@@ -686,18 +685,6 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
               ))}
             </div>
           </div>
-        )}
-        {/* a follow-up question: Orange Opal pops up; tap her to hear it */}
-        {question && (
-          <button type="button" className="reader-asker" onClick={playQuestion} aria-label={`Play question: ${question}`}>
-            <p className={`reader-cast-bubble reader-ask-bubble${questionHint ? ' short' : ''}`}>
-              <span className="reader-ask-long">I have a question!</span>
-              <span className="reader-ask-short" aria-hidden="true">?</span>
-            </p>
-            <span className={`reader-cast-item${questionPlaying ? ' speaking talking' : ''}`}>
-              <VoiceAgent agent={OPAL} size={76} label={false} />
-            </span>
-          </button>
         )}
         {turnWait && (
           <p className="text-secondary" role="status">
