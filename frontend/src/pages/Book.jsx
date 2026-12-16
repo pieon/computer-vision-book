@@ -4,7 +4,7 @@ import { snap, startCamera } from '../camera.js'
 import { NextIcon, NextPageIcon, PauseIcon, PlayIcon, PrevIcon, PrevPageIcon, SettingsIcon } from '../components/icons.jsx'
 import { narrator, play, singers } from '../narrator.js'
 import { speakersOf } from '../speakers.js'
-import { loadModes, musicFor, playEffect, preload, saveModes, setLoop, setLoopLevel, setMusic, stopAll } from '../sounds.js'
+import { loadModes, musicFor, playEffect, preload, saveModes, setLoop, setLoopLevel, setMusic, setVoiceDuck, stopAll } from '../sounds.js'
 import BookEditor from './BookEditor.jsx'
 import PagePick from './PagePick.jsx'
 import CropPhotos from './CropPhotos.jsx'
@@ -12,6 +12,8 @@ import { isRead, readWords, sameWord, splitAtPause, talkIn, variants, words } fr
 import { ORB_SURE } from '../fallback.js'
 import { watchTurn } from '../turn.js'
 import { VoiceAgent, agentOf, mouthOpen, READER } from '../components/VoiceAgent.jsx'
+
+const OPAL = agentOf('Aoede') // Orange Opal asks the follow-up questions
 import { MicWave } from '../components/MicWave.jsx'
 
 // Stream the mic to /listen (Deepgram). Returns a stop function.
@@ -54,8 +56,8 @@ function karaoke(text, readAt) {
   })
 }
 
-// Unsure ORB replies in a row (~3 s) before asking to see the book
-const SHOW_BOOK_AFTER = 6
+// Unsure ORB replies in a row (~6 s) before asking to bring the book closer
+const SHOW_BOOK_AFTER = 12
 const SOUNDS_CHECK_MS = 5000 // sounds still being made: check this often,
 const SOUNDS_WAIT_MS = 5 * 60 * 1000 // for at most this long
 const NEXT_SHOT_MS = 1000 // Next page photo delay, so the hand is gone
@@ -431,7 +433,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   function playEnd(why) {
     const sound = endSound.current
     endSound.current = null
-    if (sound) afterEffect.current = playEffect(sound, why)
+    if (sound) afterEffect.current = playEffect(sound, why) // reader lines only
   }
   // A voiced line as clips: in 'pause' mode a line with an effect is split at the pause after the effect's word
   const partsOf = (l, sound) => (sound && modesRef.current.effects === 'pause' ? splitAtPause(l.Dialogue, sound.word) : [l.Dialogue, ''])
@@ -449,13 +451,22 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   useEffect(() => { if (finished && modes.cues) playEffect(cuesRef.current.end, 'cue: book finished') }, [finished]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (askBook && modes.cues) playEffect(cuesRef.current.ask, 'cue: see the book') }, [askBook]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Tap the question to hear it
+  // Tap Orange Opal to hear the question, in her voice; she talks while it plays
   const questionAudio = useRef(null)
+  const [questionPlaying, setQuestionPlaying] = useState(false)
+  const [questionHint, setQuestionHint] = useState(false) // bubble: "I have a question!" for 4 s, then shrinks to "?"
   useEffect(() => {
     if (!question) return
-    questionAudio.current = new Audio(ttsUrl(question, cast.Narrator || 'Aoede'))
-    return () => questionAudio.current.pause()
+    const audio = questionAudio.current = new Audio(ttsUrl(question, OPAL.voice))
+    audio.onplaying = () => setQuestionPlaying(true)
+    audio.onpause = () => setQuestionPlaying(false)
+    audio.onended = () => setQuestion(null) // asked: Opal leaves
+    setQuestionHint(false)
+    const t = setTimeout(() => setQuestionHint(true), 4000)
+    return () => { clearTimeout(t); audio.pause() }
   }, [question])
+  // Music and background dip while a line is spoken (an AI voice, or the reader's whole turn) or Opal asks
+  useEffect(() => { setVoiceDuck((!!current && !turnWait && !finished) || questionPlaying) }, [current, turnWait, finished, questionPlaying])
   function playQuestion() {
     const audio = questionAudio.current
     audio.currentTime = 0
@@ -564,6 +575,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       if (barRef.current) barRef.current.value = seg.current.from + seg.current.share * clip
       castRef.current?.style.setProperty('--open', mouthOpen(seg.current.share && clip).toFixed(3))
       const ws = wordSound.current
+      // the effect plays at the first clip's end ('pause', 'end') or at the word's share of it ('word', estimated)
       if (ws?.narrated && clip >= ws.at) {
         wordSound.current = null
         playEffect(ws.sound, `narrated "${ws.word}" at ${Math.round(ws.at * 100)}%`)
@@ -648,22 +660,23 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
               <p>{i === line && !voiceOf(l) ? karaoke(l.Dialogue, readAt) : l.Dialogue}</p>
             </div>
           )) : <p className="text-secondary">(No text on this page)</p>)}
-          {question && (
-            <button type="button" className="reader-line reader-current reader-question" onClick={playQuestion}
-              aria-label={`Play question: ${question}`}>
-              <span className="reader-speaker">Question</span>
-              <p>{question}</p>
-            </button>
-          )}
         </div>
       )}
       {/* line cue */}
-      {/* the page photo: the stage's background, or a thumbnail in the corner (Settings) */}
-      {pagePic && pageView === 'thumb' && <div className="reader-thumb" style={pagePic} aria-hidden="true" />}
+      {/* page thumbnail (Settings) and camera view, above the stage */}
+      <div className="reader-previews">
+        {pagePic && pageView === 'thumb' && <div className="reader-thumb" style={pagePic} aria-hidden="true" />}
+        <div className={`reader-cam${showCam ? '' : ' hidden'}`} aria-hidden={!showCam}>
+          <video ref={videoRef} autoPlay playsInline muted />
+          {camStatus && <span>{camStatus}</span>}
+        </div>
+      </div>
       <div className="reader-stage" style={pageView === 'stage' ? pagePic : undefined}>
         {agents.length > 0 && (
           <div className="reader-cast-wrap">
-            {askBook && <p className="reader-cast-bubble" role="status">We want to see the book too!</p>}
+            <p className={`reader-cast-bubble reader-book-bubble${askBook ? ' shown' : ''}`} role="status" aria-hidden={!askBook}>
+              Can you bring the book closer?
+            </p>
             <div ref={castRef} className={`reader-cast${askBook ? ' looking' : ''}${cheer ? ' cheer' : ''}`}>
               {agents.map(({ voice, agent, names }) => (
                 <div key={voice} className={`reader-cast-item${speaking.includes(voice) ?` speaking${paused ? '' : ' talking'}` : ''}${handFrom === voice ? ' handing' : ''}`}>
@@ -673,6 +686,18 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
               ))}
             </div>
           </div>
+        )}
+        {/* a follow-up question: Orange Opal pops up; tap her to hear it */}
+        {question && (
+          <button type="button" className="reader-asker" onClick={playQuestion} aria-label={`Play question: ${question}`}>
+            <p className={`reader-cast-bubble reader-ask-bubble${questionHint ? ' short' : ''}`}>
+              <span className="reader-ask-long">I have a question!</span>
+              <span className="reader-ask-short" aria-hidden="true">?</span>
+            </p>
+            <span className={`reader-cast-item${questionPlaying ? ' speaking talking' : ''}`}>
+              <VoiceAgent agent={OPAL} size={76} label={false} />
+            </span>
+          </button>
         )}
         {turnWait && (
           <p className="text-secondary" role="status">
@@ -709,11 +734,6 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
           <button type="button" aria-label="Next page" disabled={index === pages.length - 1} onClick={nextPage}>{NextPageIcon}</button>
         </div>
       )}
-
-      <div className={`reader-cam${showCam ? '' : ' hidden'}`} aria-hidden={!showCam}>
-        <video ref={videoRef} autoPlay playsInline muted />
-        {camStatus && <span>{camStatus}</span>}
-      </div>
 
       {editing && <div className="reader-edit"><BookEditor id={id} index={index} onBack={closeEdit} /></div>}
       {confirm && pages && <PagePick id={id} pages={pages} guess={confirm.page} onPick={pick} />}

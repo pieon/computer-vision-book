@@ -67,20 +67,28 @@ function poll() {
     getJson(`/books/${id}/progress?n=${b.ns.join(',')}`)
       .then((status) => { b.status = status })
       .catch(() => {}) // asked again next second
-      .finally(() => { b.asking = false; if (books.get(id) === b) update(b) })
+      .finally(() => { b.asking = false; if (books.get(id) === b) update(id, b) })
   }
 }
 
-function update(b) {
+// Prepared: summarize the story (the pages' music moods, mood.py) before the book shows as ready
+function update(id, b) {
   const f = fraction(b.ns, b.failedNs, b.status)
   const now = performance.now()
   if (f !== b.fraction) {
     b.fraction = f
     b.changedAt = now
   }
-  if (b.done + b.failed === b.total && (f >= 1 || now - b.changedAt > STALL_MS)) {
-    b.ready = true
-    b.stalled = f < 1
+  if (b.done + b.failed === b.total && (f >= 1 || now - b.changedAt > STALL_MS) && !b.summarizing) {
+    const summarizing = (b.summarizing = {}) // this round's; more pages start another
+    request(`/books/${id}/summary`, { method: 'POST' })
+      .catch((e) => console.log('[summary] failed:', e)) // pages keep their own moods
+      .finally(() => {
+        if (books.get(id) !== b || b.summarizing !== summarizing) return // cancelled, or more pages came
+        b.ready = true
+        b.stalled = f < 1
+        changed()
+      })
   }
   changed()
 }
@@ -100,6 +108,7 @@ export function enqueue(bookId, n, blob, onResult, corners = null) {
   b.total++
   b.ns.push(n)
   b.ready = false // more pages added
+  b.summarizing = null
   b.changedAt = performance.now()
   changed()
   const start = async () => {

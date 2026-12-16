@@ -90,7 +90,7 @@ function PageMood({ id, pageKey, page, onChange }) {
         {Object.entries(moods).map(([name, about]) => <option key={name} value={name} title={about}>{about.split(':')[0]}</option>)}
       </select>
       <span className="text-secondary small">
-        {!mood ? 'No mood yet' : mood.by === 'user' ? 'Labeled by you' : `Model's pick: ${(mood.top ?? [[mood.choice, mood.p ?? 0]]).map(([m, p]) => `${m} ${Math.round(p * 100)}%`).join(' · ')}`}
+        {!mood ? 'No mood yet' : mood.by === 'user' ? 'Labeled by you' : `Model's pick: ${(mood.top ?? [[mood.choice, mood.p]]).map(([m, p]) => p == null ? m : `${m} ${Math.round(p * 100)}%`).join(' · ')}${mood.why ? ` (${mood.why})` : ''}`}
       </span>
     </section>
   )
