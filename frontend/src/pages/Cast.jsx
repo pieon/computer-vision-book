@@ -4,6 +4,7 @@ import Cropper from '../components/Cropper.jsx'
 import { PersonSilhouette, PlayIcon } from '../components/icons.jsx'
 import { narrator, play, unlock } from '../narrator.js'
 import { unlockSounds } from '../sounds.js'
+import { speakersOf } from '../speakers.js'
 import { VoiceAgent, agentOf, agentStyle, mouthOpen, READER, VOICES } from '../components/VoiceAgent.jsx'
 
 const DEFAULTS = { Narrator: 'Aoede' }
@@ -33,6 +34,7 @@ export default function Cast({ id, onStart, onBack }) {
   const [boxes, setBoxes] = useState(null) // { character: voice | 'reader' | '' }
   const [firstImg, setFirstImg] = useState({}) // first page they speak on
   const [faces, setFaces] = useState({}) // cropped picture
+  const [known, setKnown] = useState(new Set()) // the book's characters (a duet's new part, e.g. Principal, isn't one)
   const [lineCount, setLineCount] = useState({}) // lines each character speaks
   const [pageImgs, setPageImgs] = useState([]) // for the cropper
   const [cropping, setCropping] = useState(null)
@@ -43,7 +45,6 @@ export default function Cast({ id, onStart, onBack }) {
   const [dragging, setDragging] = useState(false)
   const boxRefs = useRef({})
   const agentRefs = useRef({})
-  const ringRef = useRef(null)
   const moved = useRef(false) // last pointer down was a swipe
   const [talking, setTalking] = useState(null) // voice whose preview is playing
   const castRef = useRef(null) // gets --open for the talking mouth
@@ -51,22 +52,24 @@ export default function Cast({ id, onStart, onBack }) {
   useEffect(() => {
     getBook(id)
       .then(({ Characters, Pages }) => {
+        const names = Characters.map((c) => c.Name)
         const first = {}, count = {}
-        for (const p of Object.values(Pages)) for (const l of p.text) {
-          first[l.Character] ??= p.img
-          count[l.Character] = (count[l.Character] ?? 0) + 1
+        for (const p of Object.values(Pages)) for (const l of p.text) for (const who of speakersOf(l.Character, names)) {
+          first[who] ??= p.img // a duet line counts for each of them
+          count[who] = (count[who] ?? 0) + 1
         }
         setFirstImg(first)
         setLineCount(count)
         setPageImgs(Object.values(Pages).map((p) => p.img))
         setFaces(Object.fromEntries(Characters.filter((c) => c.img).map((c) => [c.Name, c.img])))
-        setBoxes(autoCast(Characters.map((c) => c.Name).filter((n) => n !== 'Onomatopoeia'))) // no row: see start()
+        setKnown(new Set(names))
+        // no row for Onomatopoeia (see start()) or a duet: a row for each of its parts ("Bram and Papa" plays both voices)
+        setBoxes(autoCast([...new Set(names.filter((n) => n !== 'Onomatopoeia').flatMap((n) => speakersOf(n, names)))]))
       })
       .catch((e) => setError(e.message))
   }, [id])
 
-  const placed = new Set(Object.values(boxes ?? {}))
-  const ring = [READER, ...VOICES.filter((v) => !placed.has(v.voice))]
+  const ring = [READER, ...VOICES] // every voice stays: one can read several characters
   const n = ring.length
   useEffect(() => { setRot((r) => ((Math.round(r) % n) + n) % n) }, [n]) // agent count changed
 
@@ -92,33 +95,19 @@ export default function Cast({ id, onStart, onBack }) {
     return () => cancelAnimationFrame(frame)
   }, [talking])
 
-  // Put agent `key` in `name`'s box, swapping out any voice there
+  // Put agent `key` in `name`'s box, replacing any voice there (the ring keeps every voice)
   function place(name, key) {
-    const old = boxes[name]
     setPicked(null)
-    if (old === key) return
+    if (boxes[name] === key) return
     const from = rectOf(agentRefs.current[key])
     const to = rectOf(boxRefs.current[name])
-    const ringCenter = rectOf(ringRef.current?.querySelector('.cast-ring-center'))
     setBoxes((b) => ({ ...b, [name]: key }))
     hide(`box:${name}`, true)
     fly(from, to, agentOf(key)).then(() => hide(`box:${name}`, false))
-    if (old && old !== READER.voice) {
-      hide(`ring:${old}`, true)
-      fly(to, ringCenter, agentOf(old)).then(() => hide(`ring:${old}`, false))
-    }
   }
 
-  // Empty a box; its voice flies back to the ring.
-  function sendBack(name) {
-    const old = boxes[name]
-    const from = rectOf(boxRefs.current[name])
-    const ringCenter = rectOf(ringRef.current?.querySelector('.cast-ring-center'))
-    setBoxes((b) => ({ ...b, [name]: '' }))
-    if (old === READER.voice) return
-    hide(`ring:${old}`, true)
-    fly(from, ringCenter, agentOf(old)).then(() => hide(`ring:${old}`, false))
-  }
+  // Empty a box: the character is read by you
+  const sendBack = (name) => setBoxes((b) => ({ ...b, [name]: '' }))
 
   function tapBox(name) {
     if (picked?.agent) return place(name, picked.agent)
@@ -180,7 +169,7 @@ export default function Cast({ id, onStart, onBack }) {
         const label = <span className="cast-name">{name}<small className="d-block opacity-75">{lines} line{lines === 1 ? '' : 's'}</small></span>
         return (
           <div className={`cast-card${picked?.row === name ? ' picked' : ''}`} key={name}>
-            {name === 'Narrator' // no picture
+            {name === 'Narrator' || !known.has(name) // no picture (a duet's part has no character to save a face on)
               ? <span className="cast-face"><PersonSilhouette className="cast-page cast-silhouette" />{label}</span>
               : <button type="button" className="cast-face" onClick={() => setCropping(name)}
                 aria-label={faces[name] ? `${name}'s picture. Tap to crop again` : `Crop a picture of ${name}`}>
@@ -204,10 +193,10 @@ export default function Cast({ id, onStart, onBack }) {
           </div>
         )
       })}</div>}
-      {boxes && <p className="cast-hint">Tap a voice, then a character's circle. Empty circles are read by you.</p>}
+      {boxes && <p className="cast-hint">Tap a voice, then a character's circle. A voice can read more than one character. Empty circles are read by you.</p>}
 
       {boxes && (
-        <div className="cast-ring" ref={ringRef} onPointerDown={onPointerDown}>
+        <div className="cast-ring" onPointerDown={onPointerDown}>
           <button type="button" className="cast-ring-arrow left" aria-label="Previous voice" onClick={() => setRot((r) => r - 1)}>‹</button>
           <span className="cast-ring-center" aria-hidden="true" />
           {ring.map((agent, i) => {
@@ -218,7 +207,7 @@ export default function Cast({ id, onStart, onBack }) {
               <button type="button" key={agent.voice} ref={(el) => { agentRefs.current[agent.voice] = el }}
                 className={`cast-ring-item${picked?.agent === agent.voice ? ' picked' : ''}${dragging ? ' dragging' : ''}${agent.voice === talking ? ' talking' : ''}`}
                 style={{ transform: `translateX(calc(-50% + ${d * STEP}px)) scale(${1 - a * 0.18})`, opacity: 1 - a * 0.28,
-                  zIndex: 10 - Math.round(a), visibility: hidden.has(`ring:${agent.voice}`) || Math.abs(d) > 3 ? 'hidden' : 'visible' }}
+                  zIndex: 10 - Math.round(a), visibility: Math.abs(d) > 3 ? 'hidden' : 'visible' }}
                 aria-pressed={picked?.agent === agent.voice} onClick={() => tapAgent(agent, d)}>
                 <VoiceAgent agent={agent} size={RING_AGENT} />
               </button>

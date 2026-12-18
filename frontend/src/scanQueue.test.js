@@ -11,6 +11,10 @@ function fakeFetch(ms, fail = () => false) {
       const status = Object.fromEntries(q.get('n').split(',').map((n) => [n, { text: true, sounds: true, voice: [1, 1] }]))
       return { ok: true, status: 200, json: async () => status }
     }
+    if (url.includes('/summary')) {
+      stats.summaries = [...(stats.summaries ?? []), url]
+      return { ok: true, status: 200, json: async () => [] }
+    }
     const n = Number(q.get('n'))
     const attempt = calls.filter((c) => c === n).length + 1
     calls.push(n)
@@ -43,6 +47,7 @@ test('sends right away, several at once, each with its own page number', async (
   expect(progress('bookA')).toMatchObject({ total: 6, done: 5, failed: 1 })
   await vi.waitFor(() => expect(scanning()).not.toContain('bookA'), { timeout: 2000 }) // once the server says ready
   expect(progress('bookA')).toMatchObject({ fraction: 1, ready: true, stalled: false })
+  expect(stats.summaries).toEqual(['/books/bookA/summary']) // once, before ready
 })
 
 test('cancel returns at once: photos not sent yet are dropped, the ones in flight aborted and not retried', async () => {

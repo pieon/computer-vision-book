@@ -1,11 +1,11 @@
 // Reading sound effects via Web Audio (iPad ignores audio.volume). unlockSounds() must run on a tap.
 
-// Sound modes (Sounds menu), kept per device; effects: 'off' | 'pause' (at the next pause point) | 'end' (after the sentence) | 'word'
-export const NO_SOUNDS = { setting: false, effects: 'off', cues: false, music: false }
+// Sound modes (Sounds menu), kept per device; effects: 'off' | 'pause' (at the next pause point) | 'end' (after the sentence)
+export const NO_SOUNDS = { setting: false, effects: 'off', music: false }
 export function loadModes() {
   try {
     const modes = { ...NO_SOUNDS, ...JSON.parse(localStorage.getItem('soundModes')) }
-    if (modes.effects === 'line') modes.effects = 'pause' // older settings
+    if (modes.effects === 'line' || modes.effects === 'word') modes.effects = 'pause' // older settings
     return modes
   } catch { return NO_SOUNDS }
 }
@@ -18,12 +18,13 @@ const LOOP = 0.02
 const MUSIC = 0.02 // mood music, under the narrator (tune by ear)
 // Mood change, in seconds (tune by ear): the old track quiets over MUSIC_FADE_OUT; the new one waits MUSIC_GAP,
 // so the change is heard, then rises over MUSIC_FADE_IN
-const MUSIC_FADE_OUT = 3
+const MUSIC_FADE_OUT = 2
 const MUSIC_GAP = 1
-const MUSIC_FADE_IN = 3
+const MUSIC_FADE_IN = 2
 const LOOP_TURNING = 0.006 // page read, waiting for the turn: eased down so the page-flip cue covers the change
 const TURNING_FADE = 1.5 // seconds to ease down to it
 const LOOP_DUCK = 0.4 // loop volume x this while a sound effect plays (0.4 = about -8 dB)
+const VOICE_DUCK = 0.25 // music and loop x this while a voice speaks, music also while an effect plays (0.5 = about -6 dB). Tune by ear.
 const MAX_BOOST = 100 // +40 dB: some generated sounds come out near-silent (-70 dB); 1/peak still stops clipping
 const FADE = 0.5
 
@@ -119,8 +120,9 @@ export function playEffect(sound, why) {
     .then((e) => new Promise((done) => {
       effects.add(e)
       fitLoop(0.05) // duck the background under the effect, quickly
+      fitMusic(0.1) // and the music, like under a voice
       const end = () => {
-        if (effects.delete(e)) fitLoop(0.3) // back up, gently, once no effect is playing
+        if (effects.delete(e)) { fitLoop(0.3); fitMusic(0.3) } // back up, gently, once no effect is playing
         done()
       }
       e.src.onended = end
@@ -130,9 +132,12 @@ export function playEffect(sound, why) {
 }
 
 let loop = null // { sound, playing: Promise<{src, gain}> }
+let voiceOn = false // a line is being spoken (AI voice or the reader's turn): see setVoiceDuck
+const voiceDuck = () => (voiceOn ? VOICE_DUCK : 1)
+const musicDuck = () => (voiceOn || effects.size ? VOICE_DUCK : 1) // music dips under a voice or an effect alike
 let level = 'full' // the loop's level: 'full' | 'turning' (waiting for the page turn)
 const LEVELS = { full: LOOP, turning: LOOP_TURNING }
-const levelOf = (full) => full * LEVELS[level] / LOOP * (effects.size ? LOOP_DUCK : 1)
+const levelOf = (full) => full * LEVELS[level] / LOOP * (effects.size ? LOOP_DUCK : 1) * voiceDuck()
 // move the playing loop to its level; fade: time constant in seconds (~95% there after 3x)
 const fitLoop = (fade) => loop?.playing.then(({ gain, full }) => gain.gain.setTargetAtTime(levelOf(full), ctx.currentTime, fade), () => {})
 function fadeOut({ src, gain }, seconds = FADE) {
@@ -192,14 +197,32 @@ export function setMusic(sound) {
     if (era !== mine) return h.src.stop() // loaded after leaving the book
     tracks.add(h)
     h.src.onended = () => tracks.delete(h)
-    h.gain.gain.setTargetAtTime(h.full, ctx.currentTime + MUSIC_GAP, MUSIC_FADE_IN / 3)
+    h.gain.gain.setTargetAtTime(h.full * musicDuck(), ctx.currentTime + MUSIC_GAP, MUSIC_FADE_IN / 3)
   },
     (e) => { console.log(`[sfx] music ${sound.keyword} failed:`, e); if (music?.playing === playing) music = null })
   playing.then(out, out) // the old track fades only once the new one plays (or fails to): an overlap, no gap
   music = { sound, playing }
 }
+// Move the current track to its level (musicDuck); fade: time constant in seconds
+function fitMusic(fade) {
+  const cur = music
+  cur?.playing.then((h) => {
+    if (music !== cur) return // replaced: the new track's fade-in reads musicDuck; the old one keeps fading out
+    h.gain.gain.cancelScheduledValues(ctx.currentTime) // drops a pending MUSIC_GAP rise
+    h.gain.gain.setTargetAtTime(h.full * musicDuck(), ctx.currentTime, fade)
+  }, () => {})
+}
+// Music and loop dip while a voice speaks: down fast, back up gently
+export function setVoiceDuck(on) {
+  if (on === voiceOn) return
+  voiceOn = on
+  const fade = on ? 0.1 : 0.3
+  fitLoop(fade)
+  fitMusic(fade)
+}
 // Leaving the book: music stops at once (fades are for mood changes and pauses inside the book)
 export function stopAll() {
+  voiceOn = false
   setLoop(null)
   era++
   music = null

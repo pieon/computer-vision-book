@@ -4,7 +4,7 @@ import { PauseIcon, PlayIcon, RedoIcon } from '../components/icons.jsx'
 import SwipeRow from '../components/SwipeRow.jsx'
 
 const NEW = '\u0000new' // speaker <select> value for "+ New character…"
-const lines = (page) => page.text.map(({ Character, Dialogue }) => ({ Character, Dialogue }))
+const lines = (page) => page.text.map(({ Character, Dialogue, Unsure }) => ({ Character, Dialogue, ...(Unsure && { Unsure }) }))
 
 // Review the page's sounds: play, remove (never picked again), or another one for a sound
 function PageSounds({ id, pageKey, page, onChange }) {
@@ -90,7 +90,7 @@ function PageMood({ id, pageKey, page, onChange }) {
         {Object.entries(moods).map(([name, about]) => <option key={name} value={name} title={about}>{about.split(':')[0]}</option>)}
       </select>
       <span className="text-secondary small">
-        {!mood ? 'No mood yet' : mood.by === 'user' ? 'Labeled by you' : `Model's pick: ${(mood.top ?? [[mood.choice, mood.p ?? 0]]).map(([m, p]) => `${m} ${Math.round(p * 100)}%`).join(' · ')}`}
+        {!mood ? 'No mood yet' : mood.by === 'user' ? 'Labeled by you' : `Model's pick: ${(mood.top ?? [[mood.choice, mood.p]]).map(([m, p]) => p == null ? m : `${m} ${Math.round(p * 100)}%`).join(' · ')}${mood.why ? ` (${mood.why})` : ''}`}
       </span>
     </section>
   )
@@ -141,8 +141,8 @@ export default function BookEditor({ id, index, onBack }) {
 
   function pickSpeaker(i, value) {
     if (value !== NEW) return setLine(i, 'Character', value)
-    const name = window.prompt('New character name')?.trim()
-    if (name) setLine(i, 'Character', name.slice(0, 40))
+    const name = window.prompt('New character name (several speaking together: "Teacher, Principal and Mom")')?.trim()
+    if (name) setLine(i, 'Character', name.slice(0, 150))
   }
 
   // Save if changed; false if it failed
@@ -193,8 +193,15 @@ export default function BookEditor({ id, index, onBack }) {
             {speakers.map((s) => <option key={s} value={s}>{s}</option>)}
             <option value={NEW}>+ New character…</option>
           </select>
-          <textarea className="form-control" rows={2} aria-label={`Line ${i + 1} text`} value={l.Dialogue}
-            onChange={(e) => setLine(i, 'Dialogue', e.target.value)} />
+          {/* Unsure: OCR guessed a word here; editing the text or "Looks right" clears it */}
+          <textarea className={`form-control${l.Unsure ? ' editor-unsure' : ''}`} rows={2}
+            aria-label={`Line ${i + 1} text${l.Unsure ? ', may be misread' : ''}`} value={l.Dialogue}
+            onChange={(e) => change((d) => d.map((x, j) => (j === i ? { Character: x.Character, Dialogue: e.target.value } : x)))} />
+          {/* the text is right as read: clear the flag without editing (saved with the page) */}
+          {l.Unsure && (
+            <button type="button" className="btn btn-sm btn-warning editor-confirm" data-noswipe aria-label={`Line ${i + 1} text is correct`}
+              onClick={() => change((d) => d.map((x, j) => (j === i ? { Character: x.Character, Dialogue: x.Dialogue } : x)))}>Looks right</button>
+          )}
         </SwipeRow>
       ))}
       <button type="button" className="btn btn-outline-light mt-2"

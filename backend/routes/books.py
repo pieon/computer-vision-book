@@ -23,8 +23,9 @@ router = APIRouter()
 
 
 class Line(BaseModel):
-    Character: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    Character: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]  # room for a group
     Dialogue: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    Unsure: bool = False  # OCR guessed a word in it; the editor drops this once the line's text is edited
 
 
 class PageEdit(BaseModel):
@@ -55,10 +56,13 @@ def list_books(who: str = Depends(reader)):
                       "cover": {"$first": "$book.Book.Pages.Cover.img"},
                       # each page's speakers, in page order
                       "speakers": {"$map": {"input": {"$objectToArray": {"$first": "$book.Book.Pages"}},
-                                            "in": "$$this.v.text.Character"}}}},
+                                            "in": "$$this.v.text.Character"}},
+                      "flags": {"$map": {"input": {"$objectToArray": {"$first": "$book.Book.Pages"}},
+                                         "in": "$$this.v.text.Unsure"}}}},
     ]))
     for r in rows:
         r["unknown"] = [i + 1 for i, s in enumerate(r.pop("speakers", None) or []) if "Unknown" in s]
+        r["unsure"] = [i + 1 for i, f in enumerate(r.pop("flags", None) or []) if True in (f or [])]
     return rows
 
 
@@ -102,17 +106,15 @@ def edit_page(edit: PageEdit, book_id: str = Path(pattern=BOOK_ID), key: str = P
         pages = doc and doc["book"][0]["Book"]["Pages"]
         if not pages or key not in pages:
             raise HTTPException(404, "no such page")
-        text = [{"Reading": False, "Character": l.Character, "Dialogue": l.Dialogue} for l in edit.text]
-        if text != pages[key]["text"] and (pages[key].get("mood") or {}).get("by") != "user":
-            pages[key].pop("mood", None)  # the lines changed: decided again in the background (mood_later below); a user's label stays
+        text = [{"Reading": False, "Character": l.Character, "Dialogue": l.Dialogue, **({"Unsure": True} if l.Unsure else {})}
+                for l in edit.text]
         pages[key]["text"] = text
         name = doc["book"][0]["Book"]["Name"]
         if key == "Cover":  # the title follows the cover's lines; this is the only way to change it
             name = cover_title(pages[key]) or name
         book = book_json(name, pages, [], doc["book"][0]["Book"]["Characters"])
         books.update_one({"_id": book_id}, {"$set": {"book": book, "updatedAt": datetime.now(timezone.utc)}})
-    pick_later(book_id, pages[key])  # the lines changed: so may their sounds
-    mood_later(book_id, key)  # and the mood, if it was cleared
+    pick_later(book_id, pages[key])  # the lines changed: so may their sounds (the mood stays: it's the summary's)
     return book
 
 

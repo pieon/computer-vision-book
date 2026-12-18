@@ -173,36 +173,51 @@ pre { white-space: pre-wrap; font-size: 13px; background: #000; padding: 12px; b
 /* Book reader */
 .reader { max-width: 900px; margin: 0 auto; height: calc(100dvh - 32px); display: flex; flex-direction: column; } /* 32px: body padding; fits the screen */
 /* portrait: the text box has a fixed height and scrolls, so the stage and controls stay on screen. Tune the height by eye. */
-@media (orientation: portrait) { .reader .reader-text:not(:empty) { flex: none; height: 30dvh; overflow-y: auto; } }
+/* portrait: 3 one-line cards tall. A card = speaker (0.75rem x 1.6) + text (1.4rem x 1.6) + 20px padding + 10px gap; the last gap dropped */
+@media (orientation: portrait) { .reader .reader-text:not(:empty) { flex: none; height: calc(3 * (3.44rem + 30px) - 10px); overflow-y: auto; } }
 .reader .reader-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: safe center; align-items: center; text-align: center; }
 /* the page photo is the stage; the dark scrim keeps orbs and the cue readable. Tune by eye. */
-.reader .reader-stage { border-radius: 16px; padding: 16px;
+.reader .reader-stage { position: relative; border-radius: 16px; padding: 16px;
   background: linear-gradient(#000a, #000a), var(--page, none) center / cover no-repeat; }
 .reader .reader-text { font-family: Georgia, "Times New Roman", serif; font-size: 1.4rem; line-height: 1.6; margin-bottom: 24px; }
 /* one card per line */
-.reader .reader-line { padding: 10px 14px; margin-bottom: 10px; border-radius: 10px; background: #1c1c1c; border-left: 4px solid #5b9bff; opacity: 0.55; transition: opacity 0.2s, background 0.2s; }
-.reader .reader-line.reader-narrator { border-left-color: #555; }
-.reader .reader-line.reader-current { opacity: 1; background: #26324a; }
+/* lines other than the current one are faded: the text and box only, so a sound word (.reader-sfx) stays bright and tappable.
+   Box colors = the old 0.55 opacity over the #111 page. */
+.reader .reader-line { padding: 10px 14px; margin-bottom: 10px; border-radius: 10px; background: #171717; border-left: 4px solid color-mix(in srgb, #5b9bff 55%, #111); transition: background 0.2s; }
+.reader .reader-line.reader-narrator { border-left-color: color-mix(in srgb, #555 55%, #111); }
+.reader .reader-line.reader-current { background: #26324a; border-left-color: #5b9bff; }
+.reader .reader-line.reader-current.reader-narrator { border-left-color: #555; }
+.reader .reader-line :is(.reader-speaker, p > span) { opacity: 0.55; transition: opacity 0.2s; }
+.reader .reader-line.reader-current :is(.reader-speaker, p > span) { opacity: 1; }
 .reader .reader-line p { margin: 0; }
 .reader .reader-said { color: #ff9f43; transition: color 0.15s; } /* karaoke: words read */
-/* the question: a button that looks like a line */
-.reader .reader-question { display: block; width: 100%; text-align: left; color: inherit; font: inherit; cursor: pointer;
-  border-top: 0; border-right: 0; border-bottom: 0; border-left-color: #f0b429; }
-.reader .reader-question:hover { background: #2e3b57; }
+/* a line's sound-effect word: tap to play it */
+.reader .reader-sfx { padding: 0; border: 0; background: none; color: #8fbcff; font: inherit;
+  text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+/* the question: a flat white card, black text; floats at the stage's top center, so the cast and cue don't move when it comes and goes */
+.reader .reader-question { position: absolute; top: 15px; left: 50%; translate: -50% 0; z-index: 2;
+  width: max-content; max-width: min(24em, calc(100% - 24px)); padding: 14px; border-radius: 8px;
+  background: #fff; color: #000; text-align: left; font-size: 1.1rem; font-weight: 600; box-shadow: 0 4px 16px #000a; }
+.reader-question-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin: -8px 0 6px; /* up into the top padding: tune by eye */
+  font-size: 0.8rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #555; }
+.reader-question-close { padding: 0 4px; margin-right: -8px; /* into the right padding: tune by eye */ border: 0; background: none; color: #000; font-size: 1.5rem; line-height: 1; cursor: pointer; }
 .reader .reader-speaker { display: block; font-family: system-ui, sans-serif; font-size: 0.75rem; font-weight: 600;
   letter-spacing: 0.05em; text-transform: uppercase; color: #9a9a9a; }
-.reader .reader-cam { position: fixed; right: 16px; bottom: 16px; width: min(200px, 35vw); aspect-ratio: 4 / 3; overflow: hidden;
+/* page thumbnail + camera view: a row above the stage. Tune the size by eye. */
+/* thumbnail bottom-left, camera bottom-right of the stage, over it (no layout space) */
+.reader .reader-previews { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; gap: 12px; pointer-events: none; z-index: 1; }
+.reader .reader-previews:empty { display: none; }
+.reader .reader-cam { position: relative; margin-left: auto; width: min(140px, 28vw); aspect-ratio: 4 / 3; overflow: hidden;
   border-radius: 12px; background: #000; box-shadow: 0 4px 16px #000a; display: grid; place-items: center; font-size: 0.75rem; }
-/* camera view off: invisible, but the video keeps playing (page-turn checks read its frames) */
-.reader .reader-cam.hidden { opacity: 0; pointer-events: none; }
-.reader:where(:has(.reader-cam.hidden)) .reader-controls { margin-bottom: 16px; } /* landscape layout keeps its own */
-/* page photo as a thumbnail: bottom-left, the camera view's size */
-.reader .reader-thumb { position: fixed; left: 16px; bottom: 16px; width: min(200px, 35vw); aspect-ratio: 4 / 3; border-radius: 12px;
+/* camera view off: invisible and out of the row, but the video keeps playing (page-turn checks read its frames) */
+.reader .reader-cam.hidden { position: absolute; opacity: 0; pointer-events: none; }
+/* page photo as a thumbnail, the camera view's size */
+.reader .reader-thumb { width: min(140px, 28vw); aspect-ratio: 4 / 3; border-radius: 12px;
   box-shadow: 0 4px 16px #000a; background: var(--page) center / cover no-repeat, #000; }
 .reader .reader-cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
 .reader .reader-cam span { position: relative; padding: 8px; text-align: center; }
 /* player-style controls: previous line, pause/play, next line */
-.reader .reader-controls { display: flex; justify-content: center; align-items: center; gap: 24px; margin: 16px 0 calc(min(200px, 35vw) * 0.75 + 16px); } /* clears the camera */
+.reader .reader-controls { display: flex; justify-content: center; align-items: center; gap: 24px; margin: 16px 0; }
 .reader .reader-controls button { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%;
   border: 0; background: #26324a; color: #fff; }
 .reader .reader-controls .reader-play { width: 64px; height: 64px; background: #5b9bff; }
@@ -244,6 +259,8 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
 .editor .pages-unknown-note { color: #ff9f0a; }
 .editor .pages-thumb { width: 64px; height: 84px; object-fit: cover; border-radius: 6px; background: #1c1c1c; flex: none; }
 .editor .editor-line .form-select.editor-unknown { background-color: #ff9f0a; color: #000; font-weight: 600; }
+.editor .editor-line textarea.editor-unsure { border-color: #ff9f0a; box-shadow: 0 0 0 2px #ff9f0a55; } /* OCR may have misread it */
+.editor .editor-line .editor-confirm { align-self: center; white-space: nowrap; }
 
 /* Reader header: To Library | Page N | Show text */
 .reader .reader-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
@@ -284,7 +301,7 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
 .cast .cast-hint { margin: 12px 0 0; font-size: .9rem; color: #ffffff99; text-align: center; }
 /* voice agent: color --c, size --s, shape --r */
 .cast-agent { display: block; position: relative; width: calc(var(--s, 56px) * var(--w, 1)); height: var(--s, 56px); border-radius: var(--r, 50%);
-  background: radial-gradient(circle at 32% 28%, #fff9 0, var(--c) 42%, color-mix(in srgb, var(--c) 55%, #000) 100%);
+  background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--c), #fff 60%) 0, var(--c) 42%, color-mix(in srgb, var(--c) 55%, #000) 100%);
   box-shadow: 0 0 18px 2px color-mix(in srgb, var(--c) 60%, transparent), inset 0 -6px 14px #0004; }
 .cast-agent-reader { background: radial-gradient(circle at 32% 28%, #fff 0, #f5f5f5 45%, #b9bec6 100%); box-shadow: 0 0 18px 2px #ffffff70, inset 0 -6px 14px #0003; }
 .cast-agent::before, .cast-agent::after { content: ''; position: absolute; top: 38%; width: calc(var(--s, 56px) * .1); height: calc(var(--s, 56px) * .2);
@@ -336,7 +353,12 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
 
 /* reader voice row */
 .reader .reader-stage { gap: 20px; }
-.reader-cast-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-bottom: 12px; }
+.reader-cast-wrap { position: relative; display: flex; flex-direction: column; align-items: center; gap: 14px; margin-bottom: 12px; }
+/* "bring the book closer": floats above the cast (no layout jump), eases in from its tail and fades out. Tune timings by eye. */
+.reader .reader-book-bubble { position: absolute; bottom: 100%; left: 50%; width: max-content; max-width: 90vw;
+  translate: -50% 0; transform-origin: 50% 100%; animation: none; pointer-events: none;
+  opacity: 0; scale: .85; transition: opacity .6s ease, scale .6s cubic-bezier(.34, 1.4, .64, 1); }
+.reader .reader-book-bubble.shown { opacity: 1; scale: 1; }
 .reader-cast { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 24px; padding-top: 40px; }
 .reader-cast-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px;
   transform-origin: 50% 100%; transition: transform .3s ease; }
@@ -377,7 +399,7 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
 @keyframes me-glow { 50% { box-shadow: 0 0 36px 12px #ffffffa0, inset 0 -6px 14px #0003; } }
 @keyframes me-bounce { 30% { transform: translateY(-22px) scale(1.05, .95); } 55% { transform: translateY(0) scale(1.08, .9); } 75% { transform: translateY(-8px); } }
 @keyframes cast-blink-now { 50% { transform: scaleY(.1); } }
-@media (prefers-reduced-motion: reduce) { .reader-cast-item { transition: none; } .reader-cast-bubble { animation: none; }
+@media (prefers-reduced-motion: reduce) { .reader-cast-item { transition: none; } .reader-cast-bubble { animation: none; } .reader .reader-book-bubble { transition: opacity .3s; scale: 1; }
   .talking .cast-agent-mouth { animation: none; transform: scaleY(.5); transition: none; }
   .reader .reader-wave, .reader-me .cast-agent, .reader-me.cheer .cast-agent, .reader-cast.cheer .cast-agent::before, .reader-cast.cheer .cast-agent::after { animation: none; } }
 
@@ -426,16 +448,11 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
     grid-template-areas: "head head" "text stage" "text controls"; }
   .reader > * { grid-column: 1 / -1; } /* loading / error lines */
   .reader .reader-head { grid-area: head; }
-  .reader .reader-text { grid-area: text; min-height: 0; overflow-y: auto; margin: 0;
-    padding-bottom: calc(min(160px, 22vw) * 0.75 + 24px); }
+  .reader .reader-text { grid-area: text; min-height: 0; overflow-y: auto; margin: 0; }
   .reader .reader-stage { grid-area: stage; min-height: 0; justify-content: safe center; }
   .reader .reader-controls { grid-area: controls; margin: 12px 0 0; }
   .reader:has(.reader-text:empty) .reader-stage { grid-column: 1 / -1; }
   .reader:has(.reader-text:empty) .reader-controls { grid-column: 1 / -1; }
-  .reader .reader-cam { left: 16px; right: auto; width: min(160px, 22vw); }
-  /* the camera has the bottom-left corner here: the thumbnail sits on top of it, and the text clears both */
-  .reader .reader-thumb { width: min(160px, 22vw); bottom: calc(min(160px, 22vw) * 0.75 + 28px); }
-  .reader:has(.reader-thumb) .reader-text { padding-bottom: calc(min(160px, 22vw) * 1.5 + 40px); }
 
   /* Home: the cards in two columns */
   .home { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: 1000px; align-items: start; }

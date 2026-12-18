@@ -13,7 +13,6 @@ from backend.routes.books import (PageEdit, PageOrder, delete_page, edit_page, l
 from backend.routes.scan import commit_page, image_name
 import backend.routes.books as books_route
 
-books_route.mood_later = lambda *a: None  # no decision-model calls here
 books_route.pick_later = lambda *a: None  # no LLM / Freesound calls for sound effects here (test_sounds.py)
 
 BOOK = "zz-test-edit"  # throwaway id, deleted at the end
@@ -54,6 +53,22 @@ try:
     assert pages["Cover"] == before  # other pages untouched
     assert [c["Name"] for c in book[0]["Book"]["Characters"]] == ["Narrator", "Zoe"]  # "Unknown" gone, Zoe added
     assert row()["unknown"] == []  # Unknown warning cleared in the Library
+
+    # OCR's [[guessed]] words: the line is flagged Unsure, the stored text unmarked; the flag stays through a save
+    # that sends it, and goes when the editor drops it (the line's text edited)
+    commit_page(BOOK, 2, "page_003.png", "The [[cat]] sat. It slept.", {})
+    doc = books.find_one({"_id": BOOK})
+    assert doc["texts"][2] == "The cat sat. It slept.", doc["texts"]
+    assert [l.get("Unsure", False) for l in doc["book"][0]["Book"]["Pages"]["PageTwo"]["text"]] == [True, False]
+    assert row()["unsure"] == [3], row()
+    edit_page(PageEdit(text=[{"Character": "Narrator", "Dialogue": "The cat sat.", "Unsure": True},
+                             {"Character": "Narrator", "Dialogue": "It slept."}]), BOOK, "PageTwo")
+    assert row()["unsure"] == [3]
+    edit_page(PageEdit(text=[{"Character": "Narrator", "Dialogue": "The bat sat."},
+                             {"Character": "Narrator", "Dialogue": "It slept."}]), BOOK, "PageTwo")
+    assert row()["unsure"] == []
+    assert "Unsure" not in books.find_one({"_id": BOOK})["book"][0]["Book"]["Pages"]["PageTwo"]["text"][0]
+    delete_page(BOOK, "PageTwo")
 
     # Cast screen face crops: stored on the character, kept through page edits, replaced files deleted
     zoe = lambda: next(c for c in books.find_one({"_id": BOOK})["book"][0]["Book"]["Characters"] if c["Name"] == "Zoe")  # noqa: E731
