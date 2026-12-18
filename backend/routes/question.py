@@ -25,12 +25,18 @@ Task: Your task is to generate ONE question to keep the parent-child pair engage
 The current page text is <current_page> and the pair just read <line_read> aloud. 
 <child_said> is everything heard in that moment; it may include parts of <line_read> or <current_page> (sometimes misheard). Ignore those parts.
 If what is left is fillers, noise, or its content is not related to <line_read> or <current_page>, return {"question": ""}.
+Generate the question based on the <child_said>.
 Do not restate what the pair said.
 
 Open-ended: Ask the child an open-ended question that does not have a right or wrong answer. The questions should ask the child's thought on the <line_read> or <page_illustration>.
 Examples:
 - "What do you think will happen next?"
 - "Tell me what is happening in this picture."
+
+Wh: Ask a who, what, when, where, why, or how question that asks further questions based on <child_said>.
+Examples:
+- "Why did you feel shy in front of your friend?"
+- "How did you dance during the play?"
 
 Distancing: Ask a question that connects something in the story to the child's own life, feelings, or experiences. Stay within the book's content.
 Examples:
@@ -89,9 +95,3 @@ def question(h: Heard):
         reading_log.log(h.reading, "gpt failed", repr(e))
         raise HTTPException(502, f"question failed: {e}") from e
     return {"question": str(reply.get("question") or "").strip()}
-
-
-#Wh: Ask a who, what, when, where, why, or how question that asks further questions based on <child_said>.
-#Examples:
-#- "Why did you feel shy in front of your friend?"
-#- "How did you dance during the play?"
