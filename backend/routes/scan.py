@@ -19,10 +19,9 @@ from fastapi.concurrency import run_in_threadpool
 
 from backend.config import IMG_DIR, WEIGHTS
 from backend.db import BOOK_ID, books, deleted, lock
-from backend.pipeline.book.book_builder import book_json, build_page, cover_title, find_names, page_key
+from backend.pipeline.book.book_builder import book_json, build_page, cover_title, find_names, page_key, unmark
 from backend.pipeline.book.sounds import prepare_later
 from backend.pipeline.ocr import ocr
-from backend.routes.mood import mood_later
 from backend.pipeline.unwarp.unwarp_flip import unwarp_img
 from backend.pipeline.unwarp.utils import IMG_SIZE, load_model
 
@@ -99,9 +98,8 @@ def add_page(book_id, n, photo, times, corners=None):
     with timed(times, "ocr"):
         text = ocr(os.path.join(img_dir, img))
     key, book = commit_page(book_id, n, img, text, times)
-    if key: # sounds, clips and mood in the background
+    if key: # sounds and clips in the background; the mood comes from the book's summary, once all pages are in
         prepare_later(book_id, book[0]["Book"]["Pages"][key])
-        mood_later(book_id, key)
     return key, book
 
 
@@ -117,7 +115,7 @@ def commit_page(book_id, n, img, text, times):
             doc = books.find_one({"_id": book_id}) or {}
         texts = doc.get("texts", [])
         texts += [None] * (n + 1 - len(texts))
-        texts[n] = text
+        texts[n] = unmark(text)  # build_page below gets the [[ ]] marks, to flag Unsure lines
         pages = doc["book"][0]["Book"]["Pages"] if doc else {}
 
         with timed(times, "speakers"):  # usually instant; slow when it falls back to the LLM

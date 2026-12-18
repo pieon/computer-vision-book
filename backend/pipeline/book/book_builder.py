@@ -14,6 +14,21 @@ ELLIPSIS = re.compile(r"\s*(?:…|\.(?:\s?\.){2,3})\s*")
 # ponytail: 'the dogs' bones' closes early
 QUOTE = re.compile(r"""\"[^\"]*(?:\"|$)|(?<![^\s(\[])'(?=\w)(?:[^']|'(?=\w))*(?:'(?!\w)|$)""")
 
+# OCR wraps words it guessed in [[ ]]: such a line is flagged "Unsure" (for review in Edit Book)
+MARK = re.compile(r"\[\[|\]\]")
+
+
+def unmark(text):
+    return MARK.sub("", text)
+
+
+def hug(text):
+    """Punctuation and quotes inside [[ ]] moved out ("[[sat.]]" -> "[[sat]].", '[["Hi]]' -> '"[[Hi]]'),
+    so sentences and quotes still split where they should"""
+    text = re.sub(r"([.!?,;:\"'…]+)\]\]", r"]]\1", text)
+    return re.sub(r"\[\[([\"'…]+)", r"\1[[", text)
+
+
 ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve",
         "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"]
 TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"]
@@ -200,25 +215,30 @@ Reply with only a JSON object from line number to speaker, for the quoted lines 
 
 
 def build_page(img_name, text, names, prev_text=""):
-    if not text.strip() or text.lower().startswith("there is no text"):
+    """text: the page's OCR, words it guessed in [[ ]] (MARK); their lines get "Unsure": True"""
+    if not unmark(text).strip() or unmark(text).lower().startswith("there is no text"):
         return {"img": img_name, "question": "", "text": []}
-    lines = split_lines(text)
+    marked = split_lines(hug(text))
+    lines = [(q, unmark(line)) for q, line in marked]
     # the page as read: a quote stays one line, narration is split into sentences (the LLM labels these)
-    units = [(i, q, sentence) for i, (q, line) in enumerate(lines) for sentence in ([line] if q else split_sentences(line))]
-    found = llm_speakers([(q, sentence) for _, q, sentence in units], names, text, prev_text) or {}
-    by_line = {i: found.get(u) for u, (i, q, _) in enumerate(units) if q}  # quote speakers, by line
+    units = [(i, q, unmark(sentence), bool(MARK.search(sentence)))
+             for i, (q, line) in enumerate(marked) for sentence in ([line] if q else split_sentences(line))]
+    found = llm_speakers([(q, sentence) for _, q, sentence, _ in units], names, unmark(text), prev_text) or {}
+    by_line = {i: found.get(u) for u, (i, q, _, _) in enumerate(units) if q}  # quote speakers, by line
     speakers = [by_line.get(i) if q else "Narrator" for i, (q, _) in enumerate(lines)]
     if None in speakers: # the rules fill what the LLM missed
         print(f"  rule fallback for {img_name}: lines {[i for i, s in enumerate(speakers) if s is None]}")
         rules = rule_speakers(lines, names)
         speakers = [s or r for s, r in zip(speakers, rules)]
     out = []
-    for u, (i, q, sentence) in enumerate(units):
+    for u, (i, q, sentence, unsure) in enumerate(units):
         who = SOUND if found.get(u) == SOUND else speakers[i]
         if who == SOUND and not q and out and out[-1]["Character"] == SOUND and units[u - 1][0] == i:
             out[-1]["Dialogue"] += " " + sentence  # "Woof!" "Woof!" -> one sound line
+            if unsure:
+                out[-1]["Unsure"] = True
         else:
-            out.append({"Reading": False, "Character": who, "Dialogue": sentence})
+            out.append({"Reading": False, "Character": who, "Dialogue": sentence, **({"Unsure": True} if unsure else {})})
     return {"img": img_name, "question": "", "text": out}
 
 def build_book(img_dir, name, names=None):
@@ -228,13 +248,13 @@ def build_book(img_dir, name, names=None):
     texts = []
     for i, f in enumerate(imgs, 1):
         print(f"[ocr {i}/{len(imgs)}] {f}")
-        texts.append(ocr(os.path.join(img_dir, f)))
-    names = names or find_names(texts)
+        texts.append(ocr(os.path.join(img_dir, f)))  # [[ ]] marks kept for build_page
+    names = names or find_names([unmark(t) for t in texts])
     print(f"Characters: {names}")
 
     pages = {}
     for i, (f, text) in enumerate(zip(imgs, texts)):
-        pages[page_key(i)] = build_page(f, text, names, texts[i - 1] if i else "")
+        pages[page_key(i)] = build_page(f, text, names, unmark(texts[i - 1]) if i else "")
     return book_json(name, pages, names)
 
 
@@ -280,6 +300,13 @@ if __name__ == "__main__":
         {"Reading": False, "Character": "Clara", "Dialogue": '"Mine goes up. Yours goes down,"'},
         {"Reading": False, "Character": "Narrator", "Dialogue": "said Clara."},
         {"Reading": False, "Character": "Narrator", "Dialogue": "She smiled."}]
+    # OCR's [[guessed]] words: that line is flagged, the marks dropped
+    assert build_page("p.png", "The [[cat]] sat. It slept.", [])["text"] == [
+        {"Reading": False, "Character": "Narrator", "Dialogue": "The cat sat.", "Unsure": True},
+        {"Reading": False, "Character": "Narrator", "Dialogue": "It slept."}]
+    assert [l["Dialogue"] for l in build_page("p.png", "The [[sat.]] It slept.", [])["text"]] == ["The sat.", "It slept."]
+    assert build_page("p.png", '"[[Hi]]," said Zoe.', ["Zoe"])["text"][0] == \
+        {"Reading": False, "Character": "Zoe", "Dialogue": '"Hi,"', "Unsure": True}
     # single quotes are dialogue too; apostrophes aren't quotes
     assert split_lines("'Maybe I was too stern,' she fretted. Miss Rosemary wasn't worried.") == \
         [(True, "'Maybe I was too stern,'"), (False, "she fretted. Miss Rosemary wasn't worried.")]

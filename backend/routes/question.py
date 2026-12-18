@@ -1,4 +1,4 @@
-"""Follow-up question from what the child said beyond the line: POST /question -> {question, expected_answer}"""
+"""Follow-up question from what the child said beyond the line: POST /question -> {question}"""
 import json
 import os
 import re
@@ -22,29 +22,15 @@ Style requirements:
 
 Task: Your task is to generate ONE question to keep the parent-child pair engaged. The question must be one of the following category.
 
-The pair just read <line_read> aloud. <child_said> is everything heard in that moment; it may include parts of <line_read> (sometimes misheard). Ignore those parts.
-If what is left is fillers, noise, or unrelated chatter, return {"question": ""}.
+The current page text is <current_page> and the pair just read <line_read> aloud. 
+<child_said> is everything heard in that moment; it may include parts of <line_read> or <current_page> (sometimes misheard). Ignore those parts.
+If what is left is fillers, noise, or its content is not related to <line_read> or <current_page>, return {"question": ""}.
 Do not restate what the pair said.
-
-Completion: A fill-in-the-blank prompt. Take a sentence from the current page and replace one word or short phrase with a blank for the child to complete. Prefer words that repeat in the story, rhyme, or match something visible in the illustration. Use the sentence as written in the text; do not paraphrase it.
-Examples:
-- "If only he had realized that the pebble resting on his back was the ____!"
-- "I wish I were ____ again!"
-
-Recall (R): Ask the child to remember a specific event or detail they ALREADY read. Use information from <page_illustration> or <line_read>.
-Examples:
-- "What color was the pebble Sylvester picked up?"
-- "What did Sylvester wish to turn into when the lion came upon him?
 
 Open-ended: Ask the child an open-ended question that does not have a right or wrong answer. The questions should ask the child's thought on the <line_read> or <page_illustration>.
 Examples:
 - "What do you think will happen next?"
 - "Tell me what is happening in this picture."
-
-Wh: Ask a who, what, when, where, why, or how question that asks further questions based on <child_said>.
-Examples:
-- "Why did you feel shy in front of your friend?"
-- "How did you dance during the play?"
 
 Distancing: Ask a question that connects something in the story to the child's own life, feelings, or experiences. Stay within the book's content.
 Examples:
@@ -53,12 +39,8 @@ Examples:
 
 You have already asked <generated_question_list>. Generate question that does NOT overlap with the questions from the list.
 
-Also decide the expected answer:
-- Open-ended, distancing, subjective, or about the child's own preference or imagination: "expected_answer" is "".
-- A clear, correct answer grounded in the page text: "expected_answer" is that answer in a few words.
-
 Output JSON only. No explanation, no preface:
-{"question":"<the question>","expected_answer":"<short answer>"}"""
+{"question":"<the question>"}"""
 
 
 class Heard(BaseModel):
@@ -106,5 +88,10 @@ def question(h: Heard):
     except Exception as e:
         reading_log.log(h.reading, "gpt failed", repr(e))
         raise HTTPException(502, f"question failed: {e}") from e
-    return {"question": str(reply.get("question") or "").strip(),
-            "expected_answer": str(reply.get("expected_answer") or "").strip()}
+    return {"question": str(reply.get("question") or "").strip()}
+
+
+#Wh: Ask a who, what, when, where, why, or how question that asks further questions based on <child_said>.
+#Examples:
+#- "Why did you feel shy in front of your friend?"
+#- "How did you dance during the play?"

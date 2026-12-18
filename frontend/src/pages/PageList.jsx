@@ -28,6 +28,7 @@ export default function PageList({ id, onBack, onOpen, onAdd }) {
   const pages = (order ?? saved).map((k) => [k, book.Pages[k]]) // [[key, page]]
   const locked = busy || uploading
   const unknown = pages.filter(([, p]) => p.text.some((l) => l.Character === 'Unknown')).length
+  const unsure = pages.filter(([, p]) => p.text.some((l) => l.Unsure)).length
 
   async function apply(url, options, what) {
     setBusy(true)
@@ -81,8 +82,10 @@ export default function PageList({ id, onBack, onOpen, onAdd }) {
       {uploading && <p className="text-secondary">New pages are being prepared; moving and deleting unlock when they're done.</p>}
 
       {unknown > 0 && <p className="pages-unknown-note">Pages marked "Unknown" have a line whose speaker needs fixing. Tap one to fix it.</p>}
+      {unsure > 0 && <p className="pages-unknown-note">Pages marked "Check text" have a line that may be misread. Tap one to check it.</p>}
       {pages.map(([key, page], i) => {
         const unknownLines = page.text.filter((l) => l.Character === 'Unknown').length
+        const unsureLines = page.text.filter((l) => l.Unsure).length
         return (
         <div className={`editor-line pages-row${dragging === i ? ' dragging' : ''}`} key={key + page.img}>
           <div className="editor-grip" role="button" tabIndex={locked ? -1 : 0} aria-disabled={locked}
@@ -96,11 +99,12 @@ export default function PageList({ id, onBack, onOpen, onAdd }) {
               if (to >= 0 && to < pages.length) saveOrder(moved(saved, i, to))
             }}>⋮⋮</div>
           <button type="button" className="pages-open" onClick={() => onOpen(i)}
-            aria-label={`Edit lines of page ${i + 1}${unknownLines ? `, ${unknownLines} unknown speaker${unknownLines > 1 ? 's' : ''}` : ''}`}>
+            aria-label={`Edit lines of page ${i + 1}${unknownLines ? `, ${unknownLines} unknown speaker${unknownLines > 1 ? 's' : ''}` : ''}${unsureLines ? `, ${unsureLines} line${unsureLines > 1 ? 's' : ''} to check` : ''}`}>
             <img className="pages-thumb" src={`/images/${id}/${page.img}`} alt="" loading="lazy" />
             <span>
               Page {i + 1}{i === 0 && <span className="text-secondary"> · Cover</span>}
               {unknownLines > 0 && <span className="pages-unknown">Unknown ×{unknownLines}</span>}
+              {unsureLines > 0 && <span className="pages-unknown">Check text ×{unsureLines}</span>}
             </span>
           </button>
           <div className="editor-tools">

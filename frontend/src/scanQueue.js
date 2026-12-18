@@ -31,7 +31,26 @@ let version = 0
 function changed() {
   version++
   listeners.forEach((f) => f())
+  keepAwake()
 }
+
+// Keep the screen on while books upload or are prepared: a sleeping tablet pauses this tab, stalling the scan.
+// The browser drops the lock when the tab is hidden, so it's asked again when the tab is back.
+let awake = null // Promise<WakeLockSentinel | null> while wanted
+function keepAwake() {
+  if (typeof document === 'undefined') return // tests (node)
+  const want = scanning().length > 0
+  if (want && !awake && document.visibilityState === 'visible' && navigator.wakeLock) {
+    const p = (awake = navigator.wakeLock.request('screen')
+      .then((s) => { s.addEventListener('release', () => { if (awake === p) awake = null }); return s })
+      .catch((e) => { console.log('[scan] wake lock failed:', e); if (awake === p) awake = null; return null }))
+  } else if (!want && awake) {
+    const p = awake
+    awake = null
+    p.then((s) => s?.release())
+  }
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', keepAwake)
 
 // Re-render on any change; then read progress() / scanning().
 export const useScanQueue = () => useSyncExternalStore(
@@ -82,7 +101,7 @@ function update(id, b) {
   if (b.done + b.failed === b.total && (f >= 1 || now - b.changedAt > STALL_MS) && !b.summarizing) {
     const summarizing = (b.summarizing = {}) // this round's; more pages start another
     request(`/books/${id}/summary`, { method: 'POST' })
-      .catch((e) => console.log('[summary] failed:', e)) // pages keep their own moods
+      .catch((e) => console.log('[summary] failed:', e)) // no moods then (music plays neutral); POST .../summary again retries
       .finally(() => {
         if (books.get(id) !== b || b.summarizing !== summarizing) return // cancelled, or more pages came
         b.ready = true

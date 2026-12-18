@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getBook, getJson, remove, request, ttsUrl } from '../api.js'
 import { snap, startCamera } from '../camera.js'
-import { NextIcon, NextPageIcon, PauseIcon, PlayIcon, PrevIcon, PrevPageIcon, SettingsIcon } from '../components/icons.jsx'
+import { NextIcon, NextPageIcon, PauseIcon, PlayIcon, PrevIcon, PrevPageIcon } from '../components/icons.jsx'
 import { narrator, play, singers } from '../narrator.js'
 import { speakersOf } from '../speakers.js'
 import { loadModes, musicFor, playEffect, preload, saveModes, setLoop, setLoopLevel, setMusic, setVoiceDuck, stopAll } from '../sounds.js'
@@ -11,49 +11,10 @@ import CropPhotos from './CropPhotos.jsx'
 import { isRead, readWords, sameWord, splitAtPause, talkIn, variants, words } from '../reading.js'
 import { ORB_SURE } from '../fallback.js'
 import { watchTurn } from '../turn.js'
-import { VoiceAgent, agentOf, mouthOpen, READER } from '../components/VoiceAgent.jsx'
+import { agentOf, mouthOpen } from '../components/VoiceAgent.jsx'
+import { QuestionCard, ReaderCast, ReaderCue, ReaderSettings, ReaderText } from '../components/ReaderParts.jsx'
+import { listen } from '../stt.js'
 
-import { MicWave } from '../components/MicWave.jsx'
-
-// Stream the mic to /listen (Deepgram). Returns a stop function.
-function listen(mic, reading, book, onText) {
-  let recorder
-  const query = new URLSearchParams({ reading, book }) // book: for Home's reading time
-  const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/listen?${query}`)
-  socket.onopen = () => {
-    console.log('[stt] connected')
-    recorder = new MediaRecorder(new MediaStream([mic]), { mimeType: 'audio/webm' })
-    let sending = Promise.resolve()
-    recorder.ondataavailable = (e) => {
-      sending = sending
-        .then(() => e.data.arrayBuffer())
-        .then((bytes) => { if (socket.readyState === WebSocket.OPEN) socket.send(bytes) })
-        .catch((err) => console.log('[stt] chunk failed:', err))
-    }
-    recorder.start(100) // a webm/opus chunk every 100 ms
-  }
-  socket.onmessage = (e) => {
-    const { transcript, final } = JSON.parse(e.data)
-    console.log('[stt]', final === 'end' ? 'utterance end' : final ? 'final:' : 'interim:', transcript)
-    onText(transcript, final)
-  }
-  socket.onclose = (e) => console.log('[stt] closed', e.code)
-  return () => {
-    if (recorder?.state === 'recording') recorder.stop()
-    socket.close()
-  }
-}
-
-// The line with the words at these positions (as words() counts them) marked as read
-function karaoke(text, readAt) {
-  let at = 0
-  return text.split(/(\s+)/).map((piece, k) => {
-    const start = at
-    at += words(piece).length
-    const read = readAt.some((i) => i >= start && i < at)
-    return <span key={k} className={read ? 'reader-said' : undefined}>{piece}</span>
-  })
-}
 
 // Unsure ORB replies in a row (~6 s) before asking to bring the book closer
 const SHOW_BOOK_AFTER = 12
@@ -88,14 +49,14 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   const [finished, setFinished] = useState(false)
   const pageId = useRef(0) // drops late questions
   const asked = useRef([])
-  const [question, setQuestion] = useState(null)
   const [askBook, setAskBook] = useState(false)
+  const [question, setQuestion] = useState(null) // shown as soon as it comes (not spoken); its X closes it for good
   const [mic, setMic] = useState(null) // mic track, for the reader's waveform
   const [cheer, setCheer] = useState(false) // reader waveform bounces after a read line
   const [showText, setShowText] = useState(false)
   const [readAt, setReadAt] = useState([]) // karaoke: positions of the current line's words read
   const [showCam, setShowCam] = useState(true) // camera view; the camera keeps running for page turns either way
-  const [pageView, setPageView] = useState('stage') // page photo: 'stage' (background) | 'thumb' (bottom-left corner)
+  const [pageView, setPageView] = useState('thumb') // page photo: 'thumb' (in the header, by the camera view) | 'stage' (background)
   const [paused, setPaused] = useState(false)
   const pausedRef = useRef(false)
   useEffect(() => { pausedRef.current = paused }, [paused])
@@ -103,11 +64,6 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
 
   // Track the reading progress.
   function onText(text, final) {
-    const ws = wordSound.current
-    if (ws && !ws.narrated && !pausedRef.current && words(text).some((w) => sameWord(ws.word, w))) {
-      wordSound.current = null
-      playEffect(ws.sound, `said "${ws.word}"`)
-    }
     if (tracking.current && !pausedRef.current) setReadAt(readWords(tracking.current.line, `${heard.current} ${text}`))
     // Short line (3 words or fewer), every word heard exactly in an interim: read now. Deepgram can hold a
     // short final 1-3 s ("he said" repeated as an interim); a long line tolerates a misheard word, so it waits.
@@ -160,12 +116,6 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
 
   // The tracked line is read (or line `jumpTo` was read instead): cheer, then the next line
   function lineRead(jumpTo, jumped = false) {
-    // line read without its keyword heard (e.g. 50% + last two words): play the effect now
-    const pending = wordSound.current
-    if (!jumped && pending && !pending.narrated) {
-      wordSound.current = null
-      playEffect(pending.sound, `line read, "${pending.word}" not heard`)
-    }
     if (!jumped) playEnd('line read')
     tracking.current = null
     gap.current = true
@@ -389,7 +339,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     const goTo = (p, by) => {
       setIndex(p)
       setLine(0)
-      if (modesRef.current.cues) playEffect(cuesRef.current.turn, 'cue: page turned')
+      playEffect(cuesRef.current.turn, 'cue: page turned')
       if (by === 'decision') decisionTurn(video, p)
     }
     // unsure ORB replies in a row, for the "see the book" bubble
@@ -407,9 +357,8 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   const modesRef = useRef(modes)
   useEffect(() => { modesRef.current = modes; saveModes(modes) }, [modes])
   const cuesRef = useRef({})
-  useEffect(() => {
-    if (modes.cues && !cuesRef.current.turn) getJson('/sounds/cues').then((c) => { cuesRef.current = c }).catch((e) => console.log('[sfx] cues failed:', e))
-  }, [modes.cues])
+  // cues (turn, end, see the book): always on
+  useEffect(() => { getJson('/sounds/cues').then((c) => { cuesRef.current = c }).catch((e) => console.log('[sfx] cues failed:', e)) }, [])
   useEffect(() => stopAll, []) // leaving stops everything
   const sounds = page?.sounds
   // preload this page's and the next page's sounds
@@ -426,7 +375,6 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   useEffect(() => { setMusic(modes.music && mood && !paused && !confirm && !marking && !finished ? musicFor(mood) : null) }, [modes.music, mood, paused, confirm, marking, finished])
   // background level: eased down once the page is read (image-only pages wait for the turn from the start: full there)
   useEffect(() => { setLoopLevel(turnWait && page?.text.length ? 'turning' : 'full') }, [turnWait]) // eslint-disable-line react-hooks/exhaustive-deps
-  const wordSound = useRef(null) // pending word-timed effect
   const endSound = useRef(null) // reader line's effect, played when the line is read ('pause' and 'end' modes)
   const afterEffect = useRef(null) // that effect's end; the next narrated line waits for it
   function playEnd(why) {
@@ -438,29 +386,13 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   const partsOf = (l, sound) => (sound && modesRef.current.effects === 'pause' ? splitAtPause(l.Dialogue, sound.word) : [l.Dialogue, ''])
   useEffect(() => {
     const sound = sounds?.lines?.[line]
-    wordSound.current = null
     endSound.current = null
     if (!sound || !current || pausedRef.current) return
-    if (modes.effects === 'pause' || modes.effects === 'end') { if (!voiceOf(current)) endSound.current = sound; return } // narrated: see the narration effect
-    if (modes.effects !== 'word') return
-    const word = words(sound.word)[0]
-    const all = words(current.Dialogue)
-    wordSound.current = { sound, word, narrated: !!voiceOf(current), at: Math.max(0, all.indexOf(word)) / all.length }
+    if ((modes.effects === 'pause' || modes.effects === 'end') && !voiceOf(current)) endSound.current = sound // narrated: see the narration effect
   }, [current]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (finished && modes.cues) playEffect(cuesRef.current.end, 'cue: book finished') }, [finished]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (askBook && modes.cues) playEffect(cuesRef.current.ask, 'cue: see the book') }, [askBook]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (finished) playEffect(cuesRef.current.end, 'cue: book finished') }, [finished])
+  useEffect(() => { if (askBook) playEffect(cuesRef.current.ask, 'cue: see the book') }, [askBook])
 
-  // The question shows as a "?" button; tapping it shows the text (not spoken)
-  const [questionOpen, setQuestionOpen] = useState(false)
-  const shownQuestion = question || (import.meta.env.DEV ? 'Sample' : null) // dev server: always a question, to see the button
-  // Second tap closes it; a real question then goes away once the pill has shrunk back (index.css: .15s fade + .4s shrink)
-  function toggleQuestion() {
-    if (!questionOpen) return setQuestionOpen(true)
-    setQuestionOpen(false)
-    const q = question
-    if (q) setTimeout(() => setQuestion((cur) => (cur === q ? null : cur)), 550) // a newer question stays
-  }
-  useEffect(() => setQuestionOpen(false), [question])
   // Music and background dip while a line is spoken (an AI voice, or the reader's whole turn)
   useEffect(() => { setVoiceDuck(!!current && !turnWait && !finished) }, [current, turnWait, finished])
 
@@ -565,12 +497,6 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       const clip = ended || !Number.isFinite(d) || !d ? 0 : t / d // through the clip playing; mouth shut between clips
       if (barRef.current) barRef.current.value = seg.current.from + seg.current.share * clip
       castRef.current?.style.setProperty('--open', mouthOpen(seg.current.share && clip).toFixed(3))
-      const ws = wordSound.current
-      // the effect plays at the first clip's end ('pause', 'end') or at the word's share of it ('word', estimated)
-      if (ws?.narrated && clip >= ws.at) {
-        wordSound.current = null
-        playEffect(ws.sound, `narrated "${ws.word}" at ${Math.round(ws.at * 100)}%`)
-      }
       frame = requestAnimationFrame(tick)
     }
     tick()
@@ -604,39 +530,8 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
           {showText && page && (
             <button type="button" className="btn btn-sm btn-outline-light" onClick={openEdit}>Edit</button>
           )}
-          <details className="reader-settings">
-            <summary aria-label="Settings" title="Settings">{SettingsIcon}</summary>
-            <div className="reader-settings-menu">
-              <div className="form-check form-switch">
-                <input className="form-check-input" type="checkbox" role="switch" id="show-cam"
-                  checked={showCam} onChange={(e) => setShowCam(e.target.checked)} />
-                <label className="form-check-label" htmlFor="show-cam">Camera view</label>
-              </div>
-              <fieldset>
-                <legend>Page picture</legend>
-                {[['stage', 'Background'], ['thumb', 'Corner thumbnail']].map(([v, label]) => (
-                  <label className="form-check" key={v}><input className="form-check-input" type="radio" name="page-view"
-                    checked={pageView === v} onChange={() => setPageView(v)} /> {label}</label>
-                ))}
-              </fieldset>
-              <fieldset>
-                <legend>Sounds</legend>
-                <label className="form-check"><input className="form-check-input" type="checkbox" checked={modes.setting}
-                  onChange={(e) => setModes({ ...modes, setting: e.target.checked })} /> Page background</label>
-                <label className="form-check"><input className="form-check-input" type="checkbox" checked={modes.music}
-                  onChange={(e) => setModes({ ...modes, music: e.target.checked })} /> Music (page mood)</label>
-                <fieldset>
-                  <legend>Line effects</legend>
-                  {[['off', 'Off'], ['pause', 'At the next pause'], ['end', 'After the sentence'], ['word', 'On the word']].map(([v, label]) => (
-                    <label className="form-check" key={v}><input className="form-check-input" type="radio" name="sfx-effects"
-                      checked={modes.effects === v} onChange={() => setModes({ ...modes, effects: v })} /> {label}</label>
-                  ))}
-                </fieldset>
-                <label className="form-check"><input className="form-check-input" type="checkbox" checked={modes.cues}
-                  onChange={(e) => setModes({ ...modes, cues: e.target.checked })} /> Cues (turn, end, see the book)</label>
-              </fieldset>
-            </div>
-          </details>
+          <ReaderSettings showCam={showCam} onShowCam={setShowCam} pageView={pageView} onPageView={setPageView}
+            modes={modes} onModes={setModes} />
         </div>
       </div>
 
@@ -644,73 +539,33 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       {!error && !pages && <p>Loading...</p>}
       {page && (
         <div className="reader-text">
-          {showText && (page.text.length ? page.text.map((l, i) => (
-            <div key={i} ref={i === line ? lineRef : null}
-              className={`reader-line${voiceOf(l) ? ' reader-narrator' : ''}${i === line && !turnWait && !finished ? ' reader-current' : ''}`}>
-              <span className="reader-speaker">{l.Character}</span>
-              <p>{i === line && !voiceOf(l) ? karaoke(l.Dialogue, readAt) : l.Dialogue}</p>
-            </div>
-          )) : <p className="text-secondary">(No text on this page)</p>)}
+          {showText && <ReaderText lines={page.text} line={line} active={!turnWait && !finished} readAt={readAt}
+            sounds={sounds} voiceOf={voiceOf} lineRef={lineRef} />}
         </div>
       )}
-      {/* line cue */}
-      {/* page thumbnail (Settings) and camera view, above the stage */}
-      <div className="reader-previews">
-        {pagePic && pageView === 'thumb' && <div className="reader-thumb" style={pagePic} aria-hidden="true" />}
-        <div className={`reader-cam${showCam ? '' : ' hidden'}`} aria-hidden={!showCam}>
-          <video ref={videoRef} autoPlay playsInline muted />
-          {camStatus && <span>{camStatus}</span>}
-        </div>
-      </div>
       <div className="reader-stage" style={pageView === 'stage' ? pagePic : undefined}>
-        {/* a follow-up question: a "?" circle; tapping it widens into a pill with the question */}
-        {shownQuestion && (
-          <button type="button" className={`reader-question${questionOpen ? ' open' : ''}`} aria-expanded={questionOpen}
-            aria-label={questionOpen ? undefined : 'Show the question'} onClick={toggleQuestion}>
-            <span className="reader-question-mark" aria-hidden="true">?</span>
-            <span className="reader-question-text" aria-hidden={!questionOpen}>{shownQuestion}</span>
-          </button>
-        )}
-        {agents.length > 0 && (
-          <div className="reader-cast-wrap">
-            <p className={`reader-cast-bubble reader-book-bubble${askBook ? ' shown' : ''}`} role="status" aria-hidden={!askBook}>
-              Can you bring the book closer?
-            </p>
-            <div ref={castRef} className={`reader-cast${askBook ? ' looking' : ''}${cheer ? ' cheer' : ''}`}>
-              {agents.map(({ voice, agent, names }) => (
-                <div key={voice} className={`reader-cast-item${speaking.includes(voice) ?` speaking${paused ? '' : ' talking'}` : ''}${handFrom === voice ? ' handing' : ''}`}>
-                  <VoiceAgent agent={agent} size={76} label={false} />
-                  <span className="reader-cast-name">{names.join(', ')}</span>
-                </div>
-              ))}
-            </div>
+        {/* page thumbnail (Settings) and camera view: bottom corners of the stage */}
+        <div className="reader-previews">
+          {pagePic && pageView === 'thumb' && <div className="reader-thumb" style={pagePic} aria-hidden="true" />}
+          <div className={`reader-cam${showCam ? '' : ' hidden'}`} aria-hidden={!showCam}>
+            <video ref={videoRef} autoPlay playsInline muted />
+            {camStatus && <span>{camStatus}</span>}
           </div>
-        )}
+        </div>
+        {question && <QuestionCard text={question} onClose={() => setQuestion(null)} />}
+        {agents.length > 0 && <ReaderCast agents={agents} askBook={askBook} cheer={cheer} speaking={speaking}
+          paused={paused} handFrom={handFrom} castRef={castRef} />}
         {turnWait && (
           <p className="text-secondary" role="status">
             Turn the page
           </p>
         )}
         {current && !turnWait && !finished && (
-          <div className="reader-cue" role="status">
-            {voiceOf(current) ? (
-              <>
-                {page.text[line + 1] && !voiceOf(page.text[line + 1]) && <p className="reader-cue-note">Your line is coming up.</p>}
-                <progress ref={barRef} className="reader-tts" max={1} value={0} aria-label={`${current.Character} speaking`} />
-                <button type="button" className="reader-redo" disabled={redoing} onClick={redoVoice}
-                  title="Make this line's voice again (e.g. if it was silent)">{redoing ? 'Redoing…' : 'Redo voice'}</button>
-              </>
-            ) : (
-              <div ref={meRef} className={`reader-me${cheer ? ' cheer' : ''}`}>
-                <VoiceAgent agent={READER} size={76} label={false} />
-                <MicWave track={mic} onQuiet={nudge} />
-              </div>
-            )}
-          </div>
+          <ReaderCue current={current} voiced={!!voiceOf(current)} readerNext={!!page.text[line + 1] && !voiceOf(page.text[line + 1])}
+            barRef={barRef} redoing={redoing} onRedo={redoVoice} meRef={meRef} cheer={cheer} mic={mic} onQuiet={nudge} />
         )}
         {finished && <button type="button" className="btn btn-primary" onClick={leave}>Back to Library</button>}
       </div>
-      {/* above the camera */}
       {pages && (
         <div className="reader-controls">
           <button type="button" aria-label="Previous page" disabled={index === 0} onClick={() => goPage(index - 1)}>{PrevPageIcon}</button>

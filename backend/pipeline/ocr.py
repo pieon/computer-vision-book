@@ -22,9 +22,11 @@ def jpeg_data_url(path, max_side=None):
 
 
 def ocr(path):
-    """Send the image (as JPEG, full size) to the LLM and return the extracted text."""
+    """Send the image (as JPEG, full size) to the LLM and return the extracted text; words it guessed are in [[ ]]
+    (book_builder: a line holding one is flagged "Unsure")."""
     return chat([
-        {"type": "text", "text": "Extract main text in this image verbatim. Output only the text."},
+        {"type": "text", "text": ("Extract main text in this image verbatim. Wrap any word you are not sure of "
+                                     "(blurry, cut off, in the fold, partly hidden) in [[ ]]. Output only the text.")},
         {"type": "image_url", "image_url": {"url": jpeg_data_url(path)}},
     ])
 

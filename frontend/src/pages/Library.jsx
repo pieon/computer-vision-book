@@ -138,7 +138,7 @@ export default function Library({ onHome, onLibrary, onScan, resume }) {
       <div className="row g-3">
         {shown.map((b) => {
           const busy = processing.has(b.id) // still processing: no reading or menu
-          const warn = !busy && b.unknown?.length
+          const warn = !busy && (b.unknown?.length || b.unsure?.length)
           return (
           <div className="col-4 col-md-3" key={b.id}>
             <div className="library-book">
@@ -150,10 +150,10 @@ export default function Library({ onHome, onLibrary, onScan, resume }) {
               </button>
               <span className="library-tag" aria-hidden="true">{b.pages} pg</span>
               <ScanProgress id={b.id} />
-              {/* "!" when a speaker is unknown */}
+              {/* "!" when a speaker is unknown or a line may be misread */}
               {!busy && (
                 <button type="button" className={`library-more${warn ? ' library-more-warn' : ''}`}
-                  aria-label={`More options for ${b.name}${warn ? ', needs speaker fixes' : ''}`}
+                  aria-label={`More options for ${b.name}${warn ? ', needs fixes' : ''}`}
                   onClick={() => setMenuFor(b)}>{warn ? '!' : '•••'}</button>
               )}
             </div>
@@ -169,11 +169,12 @@ export default function Library({ onHome, onLibrary, onScan, resume }) {
             <button type="button" role="menuitem" autoFocus onClick={() => { setOpenId(menuFor.id); setMenuFor(null) }}>
               Book Details
             </button>
-            <button type="button" role="menuitem" className={menuFor.unknown?.length ? 'library-warn-item' : undefined}
+            <button type="button" role="menuitem" className={menuFor.unknown?.length || menuFor.unsure?.length ? 'library-warn-item' : undefined}
               onClick={() => { setPagesOf(menuFor.id); setMenuFor(null) }}>
               <span>
                 Edit Book
                 {menuFor.unknown?.length > 0 && ` (Failed to assign the character at page${menuFor.unknown.length > 1 ? 's' : ''} ${menuFor.unknown.join(', ')})`}
+                {menuFor.unsure?.length > 0 && ` (Text may be misread at page${menuFor.unsure.length > 1 ? 's' : ''} ${menuFor.unsure.join(', ')})`}
               </span>
             </button>
             <button type="button" role="menuitem" className="library-danger"
