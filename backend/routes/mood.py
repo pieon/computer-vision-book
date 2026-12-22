@@ -1,8 +1,10 @@
 """Page mood, from the book's summary: once a book is scanned, GPT summarizes it in 5 sentences, each over a run of
 pages; the decision model picks each sentence's mood (the summary as context), and it goes to that sentence's pages as
 {"choice", "p", "top", "by": "summary", "sentence": i}; the summary to doc["summary"]. Edit Book can label a page
-instead: {"choice", "by": "user"}. Pages aren't labeled one by one, and a page keeps its mood when its lines are edited."""
+instead: {"choice", "by": "user"}. Pages aren't labeled one by one, and a page keeps its mood when its lines are edited.
+The first summary also gives the book its music set (doc["music"], e.g. "V2"): the sets in turn, book after book."""
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
@@ -12,6 +14,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from backend.clients import bedrock_gpt
 from backend.clients.arc import decide
+from backend.config import BGM_DIR
 from backend.pipeline.book.book_builder import page_key
 from backend.db import BOOK_ID, books, lock
 from backend.routes.sounds import PAGE_KEY
@@ -19,22 +22,20 @@ from backend.routes.sounds import PAGE_KEY
 router = APIRouter()
 # Labels, criteria and instructions from scripts/compare_sentiment.py (sentiment-analysis-comparison worktree):
 # Ekman's basic emotions + neutral (arXiv 2406.02251). Label the MOOD of the passage as a whole, not one character's
-# feeling; neutral is the default (most sentences of most stories); disgust and the two surprises are rare.
+# feeling; neutral is the default (most sentences of most stories); surprise is rare. Disgust is left out, and
+# surprise is one label for good and bad surprises.
 MOODS = {
     "anger": "Anger: the passage is cross, hostile or indignant: a quarrel, a temper, someone storming off, "
              "sulking or in a huff, something unfair.",
-    "disgust": "Disgust: the passage is about something revolting or repulsive: filth, rot, a foul "
-               "smell or taste, something nasty to touch. Not for mere dislike or annoyance.",
     "fear": "Fear: the passage feels threatening or frightening: danger, a scary dream, a menacing sound, "
             "someone lost, hiding or in peril.",
     "happiness": "Happiness: the passage is joyful, warm or contented: fun, play, love, friendship, pride, "
                  "relief, a happy ending.",
-    "negative surprise": "Negative surprise: the passage turns on a sudden, unexpected bad event: a "
-                         "shock, an accident, an unwelcome discovery. Only when the suddenness is the point.",
     "neutral": "Neutral: plain narration, setting the scene, ordinary actions or dialogue, "
                "titles, or any page without a clearly present emotion.",
-    "positive surprise": "Positive surprise: the passage turns on a sudden, unexpected good event: an "
-                         "amazing discovery, a delightful twist. Only when the suddenness is the point.",
+    "surprise": "Surprise: the passage turns on something sudden and unexpected, good or bad: an amazing discovery, "
+                "a delightful twist, a sudden shock, an accident, something appearing out of nowhere. Only when the "
+                "suddenness is the point.",
     "sadness": "Sadness: the passage is sorrowful or downhearted: loss, loneliness, missing someone, "
                "disappointment, giving up hope.",
 }
@@ -98,6 +99,13 @@ def summarize(texts):
             for s, a, b in zip(sentences, starts, ends)]
 
 
+def next_music():
+    """The music set for a newly scanned book: the sets in output/bgm (V1, V2, ...) in turn, by how many books have one;
+    None if there are none."""
+    sets = sorted(d for d in os.listdir(BGM_DIR) if os.path.isdir(os.path.join(BGM_DIR, d))) if os.path.isdir(BGM_DIR) else []
+    return sets[books.count_documents({"music": {"$exists": True}}) % len(sets)] if sets else None
+
+
 def summarize_book(book_id, keep=False):
     """Summarize the book (GPT), have the decision model pick each sentence's mood, and give it to that sentence's pages
     (but user labels).
@@ -111,13 +119,15 @@ def summarize_book(book_id, keep=False):
     for s, mood in zip(summary, sentence_moods([s["text"] for s in summary])):
         s["mood"] = mood
     with lock:  # store only if the pages are still the ones summarized
-        doc = books.find_one({"_id": book_id}, {"texts": 1, "book": 1})
+        doc = books.find_one({"_id": book_id}, {"texts": 1, "book": 1, "music": 1})
         if not doc or doc.get("texts", []) != texts:
             raise HTTPException(409, "the book changed while it was summarized")
         pages = doc["book"][0]["Book"]["Pages"]
         moods = {f"book.0.Book.Pages.{k}.mood": {**s["mood"], "by": "summary", "sentence": i}
                  for i, s in enumerate(summary) if s["mood"] for k in s["pages"]
                  if k in pages and (pages[k].get("mood") or {}).get("by") != "user"}
+        if "music" not in doc and (music := next_music()):  # once, when the scan is done; outside "book", which
+            moods["music"] = music                          # page edits rebuild
         books.update_one({"_id": book_id}, {"$set": {"summary": summary, **moods}})
     print(f"summary: {book_id}\n" + "\n".join(
         f"  {i + 1}. {s['text']}\n     pages: {', '.join(s['pages'])}\n     mood: "

@@ -38,4 +38,19 @@ export function timing(client, server, requestMs) {
 }
 
 // Read-aloud clip URL for `text` in a Gemini voice (cached on the server)
+// A parent avatar's picture (public/avatars, from the CA app); 24 of them
+export const AVATARS = 24
+export const avatarUrl = (i) => `/avatars/adult${i}.png`
+// Draw the signed-in reader's avatar as "Reader (me)" everywhere (.cast-agent-reader in index.css); null = the plain white orb
+export function showAvatar(i) {
+  const root = document.documentElement
+  if (i == null) {
+    root.style.removeProperty('--me-avatar')
+    delete root.dataset.meAvatar
+  } else {
+    root.style.setProperty('--me-avatar', `url(${avatarUrl(i)})`)
+    root.dataset.meAvatar = ''
+  }
+}
+
 export const ttsUrl = (text, voice) => `/tts?${new URLSearchParams({ text, voice })}`

@@ -68,6 +68,14 @@ pre { white-space: pre-wrap; font-size: 13px; background: #000; padding: 12px; b
 /* Home */
 .home { --home-surface: #1c1b22; --home-line: #34313f; --home-muted: #a29fae; --home-accent: #9d73e0; --home-track: #3a2f52;
   max-width: 640px; margin: 0 auto; padding-bottom: 120px; display: grid; gap: 16px; }
+/* Main buttons and focus in the Home look (sign-in, avatar, admin): the purple accent, like Scanner's Done, not Bootstrap blue */
+.home .btn-primary { --bs-btn-color: #140f1f; --bs-btn-bg: var(--home-accent); --bs-btn-border-color: var(--home-accent);
+  --bs-btn-hover-color: #140f1f; --bs-btn-hover-bg: #b08fe8; --bs-btn-hover-border-color: #b08fe8;
+  --bs-btn-active-color: #140f1f; --bs-btn-active-bg: #8a5fd4; --bs-btn-active-border-color: #8a5fd4;
+  --bs-btn-disabled-color: #140f1f; --bs-btn-disabled-bg: var(--home-accent); --bs-btn-disabled-border-color: var(--home-accent);
+  --bs-btn-focus-shadow-rgb: 157, 115, 224; font-weight: 700; }
+.home .readers-add .btn { border-radius: 999px; }
+.home .form-control:focus { border-color: var(--home-accent); box-shadow: 0 0 0 0.25rem #9d73e040; }
 .home .home-title { margin: 8px 0 4px; font-family: Georgia, "Times New Roman", serif; font-weight: 700; font-size: 2.5rem; }
 .home .home-card { padding: 20px; border-radius: 24px; background: var(--home-surface); border: 1px solid var(--home-line); }
 .home h2 { margin: 0; font-size: 1.25rem; font-weight: 700; }
@@ -87,9 +95,34 @@ pre { white-space: pre-wrap; font-size: 13px; background: #000; padding: 12px; b
 .home .home-reader button { padding: 0; border: 0; background: none; color: #5b9bff; }
 
 /* Who's reading? */
-.readers-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.readers-list .btn { width: 100%; padding: 14px; font-size: 1.2rem; text-align: left; }
 .readers-add { display: grid; gap: 10px; }
+.reader-avatar { width: 40px; height: 40px; flex: none; border-radius: 50%; }
+.admin-list { display: grid; gap: 10px; margin: 16px 0 0; padding: 0; list-style: none; }
+.admin-list li { display: flex; align-items: center; gap: 12px; font-size: 1.2rem; }
+.admin-list .admin-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.admin-list .reader-avatar-none { width: 40px; height: 40px; flex: none; border-radius: 50%; border: 2px dashed var(--home-line); }
+/* Avatar page: one screen tall; the grid scrolls in what's left, ending just above the Back / Next arrows */
+.home.avatar-page { display: flex; flex-direction: column; height: calc(100dvh - 32px); /* body padding */
+  padding-bottom: calc(max(24px, env(safe-area-inset-bottom)) + 64px + 12px); /* the arrows' offset + size + a gap */ }
+.avatar-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 16px; }
+.avatar-head .home-sub { margin: 0; }
+.avatar-grid { flex: 1; min-height: 0; overflow-y: auto; align-content: start; padding: 8px; /* room for the ring */
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px; }
+.avatar-pick { padding: 4px; border: 0; border-radius: 50%; background: none; outline: 3px solid transparent; outline-offset: 4px; }
+.avatar-pick img { display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; }
+.avatar-pick.selected { box-shadow: 0 0 0 3px var(--home-accent); } /* not outline: Bootstrap drops a tapped button's outline */
+.avatar-pick:focus-visible { outline-color: #5b9bff; }
+/* Back / Next: round arrows fixed at the bottom corners (.home's bottom padding keeps the grid clear of them) */
+.avatar-nav { position: fixed; bottom: max(24px, env(safe-area-inset-bottom)); z-index: 10; display: grid; place-items: center;
+  width: 64px; height: 64px; padding: 0 0 4px; border-radius: 50%; font-size: 2.5rem; line-height: 1; }
+.avatar-nav.left { left: max(24px, env(safe-area-inset-left)); }
+.avatar-nav.right { right: max(24px, env(safe-area-inset-right)); /* Back's outline look, in the purple accent */
+  --bs-btn-color: var(--home-accent); --bs-btn-border-color: var(--home-accent);
+  --bs-btn-hover-color: #140f1f; --bs-btn-hover-bg: var(--home-accent); --bs-btn-hover-border-color: var(--home-accent);
+  --bs-btn-active-color: #140f1f; --bs-btn-active-bg: var(--home-accent); --bs-btn-active-border-color: var(--home-accent);
+  --bs-btn-disabled-color: var(--home-accent); --bs-btn-disabled-border-color: var(--home-accent);
+  --bs-btn-focus-shadow-rgb: 157, 115, 224; }
+.avatar-nav:not(:hover):not(:active) { background: #16181bcc; }
 .home .home-chart { position: relative; margin-top: 8px; }
 .home > * { min-width: 0; }
 .home .home-chart svg { display: block; width: 100%; overflow: visible; touch-action: pan-y; }
@@ -304,6 +337,10 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
   background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--c), #fff 60%) 0, var(--c) 42%, color-mix(in srgb, var(--c) 55%, #000) 100%);
   box-shadow: 0 0 18px 2px color-mix(in srgb, var(--c) 60%, transparent), inset 0 -6px 14px #0004; }
 .cast-agent-reader { background: radial-gradient(circle at 32% 28%, #fff 0, #f5f5f5 45%, #b9bec6 100%); box-shadow: 0 0 18px 2px #ffffff70, inset 0 -6px 14px #0003; }
+/* the signed-in reader's avatar (showAvatar in api.js), with its own face: no orb eyes or mouth */
+[data-me-avatar] .cast-agent-reader { background: var(--me-avatar) center / cover; box-shadow: 0 0 18px 2px #ffffff70; }
+[data-me-avatar] .cast-agent-reader::before, [data-me-avatar] .cast-agent-reader::after,
+[data-me-avatar] .cast-agent-reader .cast-agent-mouth { display: none; }
 .cast-agent::before, .cast-agent::after { content: ''; position: absolute; top: 38%; width: calc(var(--s, 56px) * .1); height: calc(var(--s, 56px) * .2);
   border-radius: 99px; background: #15171ae6; transition: top .2s; animation: cast-blink 5s var(--d, 0s) infinite; }
 .cast-agent::before { left: calc(50% - var(--s, 56px) * .2); }
@@ -456,7 +493,7 @@ body:has(.container.editor) { padding-left: 0; padding-right: 0; }
 
   /* Home: the cards in two columns */
   .home { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: 1000px; align-items: start; }
-  .home .home-title, .home > .alert { grid-column: 1 / -1; }
+  .home .home-title, .home .home-reader, .home > .alert, .home:has(.avatar-grid) > * { grid-column: 1 / -1; }
 
   /* Library: more covers across */
   .library { max-width: 1100px; }

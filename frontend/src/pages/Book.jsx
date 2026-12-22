@@ -4,7 +4,7 @@ import { snap, startCamera } from '../camera.js'
 import { NextIcon, NextPageIcon, PauseIcon, PlayIcon, PrevIcon, PrevPageIcon } from '../components/icons.jsx'
 import { narrator, play, singers } from '../narrator.js'
 import { speakersOf } from '../speakers.js'
-import { loadModes, musicFor, playEffect, preload, saveModes, setLoop, setLoopLevel, setMusic, setVoiceDuck, stopAll } from '../sounds.js'
+import { loadModes, musicFor, playEffect, preload, saveModes, setLoop, setLoopLevel, setMusic, setVoiceDuck, stopAll, TURN_EFFECT } from '../sounds.js'
 import BookEditor from './BookEditor.jsx'
 import PagePick from './PagePick.jsx'
 import CropPhotos from './CropPhotos.jsx'
@@ -21,6 +21,7 @@ const SHOW_BOOK_AFTER = 12
 const SOUNDS_CHECK_MS = 5000 // sounds still being made: check this often,
 const SOUNDS_WAIT_MS = 5 * 60 * 1000 // for at most this long
 const NEXT_SHOT_MS = 1000 // Next page photo delay, so the hand is gone
+const TURN_PAUSE_MS = 500 // after the page-flip cue ends, wait this long before the first spoken line (tune by ear)
 
 const constraints = { video: { facingMode: 'user', width: { ideal: 4032 }, height: { ideal: 3024 } }, audio: { echoCancellation: true, noiseSuppression: true } }
 // startPage: the page to open on (from Home)
@@ -157,8 +158,9 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       .finally(() => { asking.current = false })
   }
 
+  const [musicSet, setMusicSet] = useState(null) // the book's mood music set, e.g. 'V2' (Book.Music)
   const load = () => getBook(id)
-    .then((book) => Object.entries(book.Pages).map(([key, p]) => ({ ...p, key })))
+    .then((book) => { setMusicSet(book.Music ?? null); return Object.entries(book.Pages).map(([key, p]) => ({ ...p, key })) })
   useEffect(() => {
     load().then((ps) => { setPages(ps); setIndex((i) => Math.min(i, ps.length - 1)) }).catch((e) => setError(e.message))
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -339,7 +341,9 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     const goTo = (p, by) => {
       setIndex(p)
       setLine(0)
-      playEffect(cuesRef.current.turn, 'cue: page turned')
+      // the new page's first narrated line waits for the flip, then the pause (see afterEffect)
+      afterEffect.current = playEffect(cuesRef.current.turn, 'cue: page turned', TURN_EFFECT)
+        .then(() => new Promise((done) => setTimeout(done, TURN_PAUSE_MS)))
       if (by === 'decision') decisionTurn(video, p)
     }
     // unsure ORB replies in a row, for the "see the book" bubble
@@ -371,8 +375,8 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   // Mood music: the page's main mood (mood.choice); one track runs on across pages of the same mood
   const mood = page && (page.mood?.choice ?? 'neutral')
   const nextMood = pages?.[index + 1]?.mood?.choice
-  useEffect(() => { if (modes.music) preload([musicFor(nextMood)]) }, [modes.music, nextMood])
-  useEffect(() => { setMusic(modes.music && mood && !paused && !confirm && !marking && !finished ? musicFor(mood) : null) }, [modes.music, mood, paused, confirm, marking, finished])
+  useEffect(() => { if (modes.music) preload([musicFor(nextMood, musicSet)]) }, [modes.music, nextMood, musicSet])
+  useEffect(() => { setMusic(modes.music && mood && !paused && !confirm && !marking && !finished ? musicFor(mood, musicSet) : null) }, [modes.music, mood, musicSet, paused, confirm, marking, finished])
   // background level: eased down once the page is read (image-only pages wait for the turn from the start: full there)
   useEffect(() => { setLoopLevel(turnWait && page?.text.length ? 'turning' : 'full') }, [turnWait]) // eslint-disable-line react-hooks/exhaustive-deps
   const endSound = useRef(null) // reader line's effect, played when the line is read ('pause' and 'end' modes)

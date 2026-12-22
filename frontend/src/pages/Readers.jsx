@@ -1,48 +1,69 @@
-import { useEffect, useState } from 'react'
-import { getJson, request } from '../api.js'
+import { useState } from 'react'
+import { AVATARS, avatarUrl, getJson, request } from '../api.js'
 
-// "Who's reading?": pick a reader profile (a name or a participant code), or add one. No passwords.
+// Sign-in: a participant types the code they were added with on the admin page (/?admin); the first time,
+// they pick the parent avatar. No passwords, and no list of participants.
 export default function Readers({ onPick }) {
-  const [names, setNames] = useState(null)
-  const [name, setName] = useState('')
+  const [code, setCode] = useState('')
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [avatarFor, setAvatarFor] = useState(null) // the participant signing in for the first time
+  const [avatar, setAvatar] = useState(null)
 
-  useEffect(() => {
-    getJson('/readers').then(setNames).catch((e) => setError(e.message))
-  }, [])
-
-  async function add(e) {
+  async function signIn(e) {
     e.preventDefault()
-    const n = name.trim()
-    if (!n) return
+    setError('')
+    setBusy(true)
     try {
-      await request('/readers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: n }) })
-      onPick(n)
+      const { name, avatar: a } = await getJson(`/readers/${encodeURIComponent(code.trim())}`)
+      if (a === null) setAvatarFor(name)
+      else onPick(name)
     } catch (err) {
-      setError(err.message)
+      setError(err.status === 404 ? "That code isn't on the list. Check it and try again." : `Couldn't sign in: ${err.message}`)
+    } finally {
+      setBusy(false)
     }
   }
+
+  async function save() {
+    try {
+      await request(`/readers/${encodeURIComponent(avatarFor)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ avatar }) })
+      onPick(avatarFor)
+    } catch (err) {
+      setError(`Couldn't save the avatar: ${err.message}`)
+    }
+  }
+
+  if (avatarFor) return (
+    <div className="home avatar-page">
+      <div className="avatar-head">
+        <h1 className="home-title">Pick the parent's avatar</h1>
+        <span className="home-sub">{avatarFor}</span>
+      </div>
+      {error && <div className="alert alert-danger">{error}</div>}
+      <div className="avatar-grid" role="radiogroup" aria-label="Parent avatar">
+        {Array.from({ length: AVATARS }, (_, i) => avatarUrl(i)).map((src, i) => (
+          <button key={src} type="button" role="radio" aria-checked={avatar === i} aria-label={`Avatar ${i + 1}`}
+            className={`avatar-pick${avatar === i ? ' selected' : ''}`} onClick={() => setAvatar(i)}>
+            <img src={src} alt="" draggable={false} />
+          </button>
+        ))}
+      </div>
+      <button type="button" className="btn btn-outline-light avatar-nav left" aria-label="Back"
+        onClick={() => { setAvatarFor(null); setAvatar(null); setError('') }}>‹</button>
+      <button type="button" className="btn btn-outline-light avatar-nav right" aria-label="Next" disabled={avatar === null} onClick={save}>›</button>
+    </div>
+  )
 
   return (
     <div className="home">
       <h1 className="home-title">Who's reading?</h1>
-      {error && <div className="alert alert-danger">Couldn't load readers: {error}</div>}
-
-      {names?.length > 0 && (
-        <section className="home-card" aria-label="Readers">
-          <ul className="readers-list">
-            {names.map((n) => (
-              <li key={n}><button type="button" className="btn btn-outline-light" onClick={() => onPick(n)}>{n}</button></li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <form className="home-card readers-add" onSubmit={add}>
-        <label htmlFor="reader-name">New reader</label>
-        <input id="reader-name" className="form-control" value={name} maxLength={30} autoComplete="off"
-          placeholder="Name or code, e.g. P01" onChange={(e) => setName(e.target.value)} />
-        <button type="submit" className="btn btn-primary" disabled={!name.trim()}>Add reader</button>
+      {error && <div className="alert alert-danger">{error}</div>}
+      <form className="home-card readers-add" onSubmit={signIn}>
+        <label htmlFor="reader-code">Your code</label>
+        <input id="reader-code" className="form-control" value={code} maxLength={30} autoComplete="off" autoCapitalize="characters"
+          autoCorrect="off" spellCheck={false} placeholder="e.g. P01" onChange={(e) => setCode(e.target.value)} />
+        <button type="submit" className="btn btn-primary" disabled={!code.trim() || busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
       </form>
     </div>
   )

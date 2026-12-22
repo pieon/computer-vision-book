@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { nanoid } from 'nanoid'
 import Home from './pages/Home.jsx'
 import Scanner from './pages/Scanner.jsx'
 import Library from './pages/Library.jsx'
 import Readers from './pages/Readers.jsx'
-import { getReader, setReader } from './api.js'
+import Admin from './pages/Admin.jsx'
+import { getJson, getReader, setReader, showAvatar } from './api.js'
 
 export default function App() {
   const [screen, setScreen] = useState('home') // tab: 'home' | 'library'
@@ -13,6 +14,16 @@ export default function App() {
   const [reader, setReaderState] = useState(getReader) // who's reading, remembered on this device
   const pick = (name) => { setReader(name); setReaderState(name); setScreen('home'); setResume(null) }
 
+  // The reader's avatar, as "Reader (me)"; a reader removed on the admin page is signed out
+  useEffect(() => {
+    showAvatar(null)
+    if (!reader) return
+    getJson(`/readers/${encodeURIComponent(reader)}`).then((r) => showAvatar(r.avatar)).catch((e) => {
+      if (e.status === 404) { setReader(null); setReaderState(null) }
+    })
+  }, [reader])
+
+  if (new URLSearchParams(location.search).has('admin')) return <Admin /> // /?admin: add and remove participants
   if (!reader) return <Readers onPick={pick} />
 
   if (bookId) {

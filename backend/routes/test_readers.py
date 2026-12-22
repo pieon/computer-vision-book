@@ -5,7 +5,7 @@ from fastapi import HTTPException
 
 from backend.db import books, readers, reading
 from backend.routes.books import Reading, list_books, save_reading
-from backend.routes.readers import reader
+from backend.routes.readers import Avatar, NewReader, add_reader, list_readers, reader, remove_reader, set_avatar, sign_in
 from backend.routes.stats import stats
 
 A, B = "zz-reader-a", "zz-reader-b"
@@ -47,6 +47,34 @@ try:
             raise AssertionError(f"accepted {bad!r}")
         except HTTPException as e:
             assert e.status_code == 400
+    add_reader(NewReader(name=A))
+    set_avatar(Avatar(avatar=5), A)
+    add_reader(NewReader(name=A))  # re-adding keeps the avatar
+    assert readers.find_one({"_id": A})["avatar"] == 5
+    add_reader(NewReader(name=B))
+    mine = [r for r in list_readers() if r["name"] in (A, B)]
+    assert mine == [{"name": A, "avatar": 5}, {"name": B, "avatar": None}]
+    assert sign_in(A.upper()) == {"name": A, "avatar": 5}  # any letter case
+    remove_reader(B)
+    try:
+        sign_in(B)
+        raise AssertionError("signed in as a removed reader")
+    except HTTPException as e:
+        assert e.status_code == 404
+    assert B not in [r["name"] for r in list_readers()]
+    assert [r["id"] for r in list_books(B)] == [BOOK_B]  # removing keeps the books
+    try:
+        set_avatar(Avatar(avatar=1), B)  # only the admin page adds readers
+        raise AssertionError("set an avatar for a removed reader")
+    except HTTPException as e:
+        assert e.status_code == 404
+    assert readers.find_one({"_id": B}) is None
+    for bad in [-1, 24]:
+        try:
+            Avatar(avatar=bad)
+            raise AssertionError(f"accepted avatar {bad}")
+        except ValueError:
+            pass
     print("ok")
 finally:
     cleanup()

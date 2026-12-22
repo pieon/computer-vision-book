@@ -22,7 +22,6 @@ from backend.db import BOOK_ID, books, deleted, lock
 from backend.pipeline.book.book_builder import book_json, build_page, cover_title, find_names, page_key, unmark
 from backend.pipeline.book.sounds import prepare_later
 from backend.pipeline.ocr import ocr
-from backend.routes.mood import mood_later
 from backend.routes.readers import reader
 from backend.pipeline.unwarp.unwarp_flip import unwarp_img
 from backend.pipeline.unwarp.utils import IMG_SIZE, load_model
@@ -100,7 +99,7 @@ def add_page(book_id, n, photo, times, corners=None, owner=""):
     with timed(times, "ocr"):
         text = ocr(os.path.join(img_dir, img))
     key, book = commit_page(book_id, n, img, text, times, owner)
-    if key: # sounds, clips and mood in the background
+    if key: # sounds and clips in the background (the mood comes from the summary)
         prepare_later(book_id, book[0]["Book"]["Pages"][key])
     return key, book
 

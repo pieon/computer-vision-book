@@ -7,11 +7,12 @@ import { unlockSounds } from '../sounds.js'
 import { speakersOf } from '../speakers.js'
 import { VoiceAgent, agentOf, agentStyle, mouthOpen, READER, VOICES } from '../components/VoiceAgent.jsx'
 
-const DEFAULTS = { Narrator: 'Aoede' }
-// Default voices: the Narrator's, then unused ones; extras start empty (the reader)
-function autoCast(names) {
-  const free = VOICES.map((v) => v.voice).filter((v) => !names.some((n) => DEFAULTS[n] === v))
-  return Object.fromEntries(names.map((n) => [n, DEFAULTS[n] ?? free.shift() ?? '']))
+// Default voices: Reader (me) for the character with the most lines, the Narrator included (a tie goes to the first),
+// the voices in turn for the rest, round again past the last one (one voice then reads several characters)
+function autoCast(names, lines) {
+  const me = [...names].sort((a, b) => (lines[b] ?? 0) - (lines[a] ?? 0))[0]
+  let k = 0
+  return Object.fromEntries(names.map((n) => [n, n === me ? READER.voice : VOICES[k++ % VOICES.length].voice]))
 }
 const RING_AGENT = 80 // px, voice agents
 const STEP = 116 // px per ring slot (and per swipe)
@@ -64,7 +65,7 @@ export default function Cast({ id, onStart, onBack }) {
         setFaces(Object.fromEntries(Characters.filter((c) => c.img).map((c) => [c.Name, c.img])))
         setKnown(new Set(names))
         // no row for Onomatopoeia (see start()) or a duet: a row for each of its parts ("Bram and Papa" plays both voices)
-        setBoxes(autoCast([...new Set(names.filter((n) => n !== 'Onomatopoeia').flatMap((n) => speakersOf(n, names)))]))
+        setBoxes(autoCast([...new Set(names.filter((n) => n !== 'Onomatopoeia').flatMap((n) => speakersOf(n, names)))], count))
       })
       .catch((e) => setError(e.message))
   }, [id])

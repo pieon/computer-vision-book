@@ -13,7 +13,7 @@ VOICE = "Aoede"
 CACHE_DIR = os.path.join(ROOT, "output", "tts")  # one WAV per model, voice and text; served by routes/tts.py
 
 # auth via GOOGLE_APPLICATION_CREDENTIALS
-client = genai.Client(vertexai=True, project=os.environ["VERTEX_PROJECT_ID"], location=os.environ["VERTEX_LOCATION"])
+client = genai.Client(vertexai=True, project=os.environ["GOOGLE_CLOUD_PROJECT"], location=os.environ["GOOGLE_CLOUD_LOCATION"])
 
 
 def speak(text, voice=VOICE):

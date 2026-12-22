@@ -13,7 +13,6 @@ from backend.db import BOOK_ID, books, deleted, lock, readers
 from backend.pipeline.book.book_builder import book_json, cover_title, page_key
 from backend.clients import elevenlabs, freesound
 from backend.pipeline.book.sounds import pick_later, voiced_lines
-from backend.routes.mood import mood_later
 from backend.routes.readers import reader
 from backend.routes.scan import version_paths
 from backend.routes.sounds import CUES
@@ -68,10 +67,11 @@ def list_books(who: str = Depends(reader)):
 
 @router.get("/books/{book_id}")
 def get_book(book_id: str = Path(pattern=BOOK_ID)):
-    """One book's Book2 JSON, as stored."""
-    doc = books.find_one({"_id": book_id}, {"book": 1})
+    """One book's Book2 JSON, as stored, with its music set as Book.Music (mood.py; None until summarized)."""
+    doc = books.find_one({"_id": book_id}, {"book": 1, "music": 1})
     if not doc:
         raise HTTPException(404, "no such book")
+    doc["book"][0]["Book"]["Music"] = doc.get("music")
     return doc["book"]
 
 

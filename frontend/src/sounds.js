@@ -14,6 +14,7 @@ export function saveModes(modes) {
 }
 
 const EFFECT = 0.05
+export const TURN_EFFECT = 0.02 // page-flip cue, quieter than other effects (tune by ear)
 const LOOP = 0.02
 const MUSIC = 0.02 // mood music, under the narrator (tune by ear)
 // Mood change, in seconds (tune by ear): the old track quiets over MUSIC_FADE_OUT; the new one waits MUSIC_GAP,
@@ -113,10 +114,10 @@ function start(sound, target, loop, fadeIn = false) {
 
 const effects = new Set()
 // Resolves when the effect ends (or is stopped), or at once if there is none or it fails to load
-export function playEffect(sound, why) {
+export function playEffect(sound, why, target = EFFECT) {
   if (!sound) return Promise.resolve()
   console.log(`[sfx] ${sound.keyword} (${why})`)
-  return start(sound, EFFECT, false)
+  return start(sound, target, false)
     .then((e) => new Promise((done) => {
       effects.add(e)
       fitLoop(0.05) // duck the background under the effect, quickly
@@ -171,13 +172,13 @@ export function setLoopLevel(name) {
   level = name
   fitLoop(name === 'turning' ? TURNING_FADE / 3 : 0.1)
 }
-// Mood music: one track per page mood, in output/bgm/<BGM_VERSION>/<BGM_VERSION><name>.mp3
-const BGM_VERSION = 'V1'
-const BGM = { anger: 'Anger', disgust: 'Disgust', fear: 'Fear', happiness: 'Happiness', neutral: 'Neutral',
-  sadness: 'Sadness', 'negative surprise': 'Surprise(Neg)', 'positive surprise': 'Surprise(Pos)' }
-export function musicFor(mood) {
+// Mood music: one track per page mood, in output/bgm/<set>/<set><name>.mp3; each book has its set (Book.Music, mood.py)
+const BGM = { anger: 'Anger', fear: 'Fear', happiness: 'Happiness', neutral: 'Neutral', sadness: 'Sadness', surprise: 'Surprise',
+  'negative surprise': 'Surprise', 'positive surprise': 'Surprise' } // the two old surprises: books labeled before they merged
+export function musicFor(mood, set) {
   const name = BGM[mood] ?? BGM.neutral // no mood yet: neutral
-  return { id: `bgm:${name}`, keyword: `bgm ${mood ?? 'neutral'}`, url: `/bgm/${BGM_VERSION}/${encodeURIComponent(BGM_VERSION + name)}.mp3` }
+  const v = set ?? 'V1' // no set yet (not summarized): the first
+  return { id: `bgm:${v}:${name}`, keyword: `bgm ${v} ${mood ?? 'neutral'}`, url: `/bgm/${v}/${encodeURIComponent(v + name)}.mp3` }
 }
 let music = null // { sound, playing }
 const tracks = new Set() // music still sounding, fading ones included: stopAll cuts them all
