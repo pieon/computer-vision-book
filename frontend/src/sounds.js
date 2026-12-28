@@ -14,7 +14,7 @@ export function saveModes(modes) {
 }
 
 const EFFECT = 0.05
-export const TURN_EFFECT = 0.02 // page-flip cue, quieter than other effects (tune by ear)
+export const TURN_EFFECT = 0.01 // page-flip cue, quieter than other effects (tune by ear)
 const LOOP = 0.02
 const MUSIC = 0.02 // mood music, under the narrator (tune by ear)
 // Mood change, in seconds (tune by ear): the old track quiets over MUSIC_FADE_OUT; the new one waits MUSIC_GAP,
@@ -42,6 +42,24 @@ comp.attack.value = 0.005
 comp.release.value = 0.25
 const master = ctx.createGain()
 master.connect(comp).connect(ctx.destination)
+
+// A soft "ding" made here (no file to fetch): a bell-like sine and its octave, fading out over DING_S. Tune by ear.
+export const DING = 0.06
+const DING_S = 1.2
+export function ding(level = DING) {
+  const t = ctx.currentTime
+  for (const [freq, share] of [[1319, 1], [2637, 0.25]]) { // E6 and its octave, quieter
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.frequency.value = freq
+    gain.gain.setValueAtTime(0.0001, t)
+    gain.gain.exponentialRampToValueAtTime(level * share, t + 0.01) // quick attack, no click
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + DING_S)
+    osc.connect(gain).connect(master)
+    osc.start(t)
+    osc.stop(t + DING_S)
+  }
+}
 
 // Live mic loudness (RMS of the latest ~20 ms) for the reader's waveform. Not connected to the speakers.
 export function micMeter(track) {

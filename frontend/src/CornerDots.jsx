@@ -6,6 +6,16 @@ const clamp = (v) => Math.min(Math.max(v, 0), 1)
 // Rows spanned by the corners: the photo's cut band and motion area
 export const cornersBand = (corners) => ({ top: Math.min(...corners.map((c) => c.y)), bottom: Math.max(...corners.map((c) => c.y)) })
 
+const MARGIN = 0.05 // room kept outside the dots, as a share of the book's width/height per side (tune)
+// The corners pushed out from the book's center by MARGIN: the photo is cut to these, not the dots,
+// so a dot set just inside the edge doesn't cut the page off
+export function withMargin(corners) {
+  const cx = corners.reduce((a, c) => a + c.x, 0) / corners.length
+  const cy = corners.reduce((a, c) => a + c.y, 0) / corners.length
+  const k = 1 + 2 * MARGIN
+  return corners.map((c) => ({ x: clamp(cx + (c.x - cx) * k), y: clamp(cy + (c.y - cy) * k) }))
+}
+
 export function CornerDots({ corners, setCorners, fixed }) {
   const move = (i, x, y) => setCorners((cs) => cs.map((c, k) => (k === i ? { x: clamp(x), y: clamp(y) } : c)))
   const quad = corners.map((c) => `${c.x * 100},${c.y * 100}`).join(' L')

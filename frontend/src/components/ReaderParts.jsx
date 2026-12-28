@@ -1,5 +1,6 @@
 // The book reader's display pieces (pages/Book.jsx keeps the state and logic and passes it in).
-import { SettingsIcon } from './icons.jsx'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { PersonSilhouette, SettingsIcon } from './icons.jsx'
 import { MicWave } from './MicWave.jsx'
 import { VoiceAgent, READER } from './VoiceAgent.jsx'
 import { playEffect } from '../sounds.js'
@@ -73,31 +74,73 @@ export function ReaderText({ lines, line, active, readAt, sounds, voiceOf, lineR
   ))
 }
 
-// A follow-up question; its X closes it
-export function QuestionCard({ text, onClose }) {
+// The follow-up questions: stays on the one shown while new ones come; arrows step through them; X closes it
+export function QuestionCard({ questions, onClose }) {
+  const [at, setAt] = useState(0)
+  const n = questions.length
   return (
     <div className="reader-question">
       <div className="reader-question-head">
-        <span>Talk About It</span>
+        <span>Ask your child</span>
         <button type="button" className="reader-question-close" aria-label="Close" onClick={onClose}>×</button>
       </div>
-      {text}
+      {questions[at]}
+      {n > 1 && (
+        <div className="reader-question-nav">
+          <button type="button" aria-label="Previous question" disabled={at === 0} onClick={() => setAt(at - 1)}>←</button>
+          <span>{at + 1}/{n}</span>
+          <button type="button" aria-label="Next question" disabled={at === n - 1} onClick={() => setAt(at + 1)}>→</button>
+        </div>
+      )}
     </div>
   )
 }
 
-// Voice row: one agent per voice; the speaking ones grow (talking unless paused), `handFrom` looks down at the reader
-export function ReaderCast({ agents, askBook, cheer, speaking, paused, handFrom, castRef }) {
+const FADE_MS = 300 // matches cast-out in index.css
+
+// Character row: the voiced characters on this page (`present`), picture or silhouette; they fade in, leavers fade out, speakers grow
+export function ReaderCast({ id, characters, present, askBook, speaking }) {
+  const key = characters.filter((c) => present.has(c.name)).map((c) => c.name).join('|')
+  const [leaving, setLeaving] = useState(new Set())
+  const [was, setWas] = useState(key)
+  if (key !== was) { // set during render, so no frame ever shows the leavers gone before they fade
+    const now = key.split('|')
+    setLeaving(new Set(was.split('|').filter((n) => n && !now.includes(n))))
+    setWas(key)
+  }
+  useEffect(() => {
+    if (!leaving.size) return
+    const t = setTimeout(() => setLeaving(new Set()), FADE_MS)
+    return () => clearTimeout(t)
+  }, [leaving])
+  // FLIP: when someone arrives or leaves, the others slide from where they were to their new place
+  const row = useRef(null)
+  const spots = useRef({})
+  useLayoutEffect(() => {
+    const next = {}
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    for (const el of row.current.children) {
+      const name = el.dataset.name
+      const [x, y] = [el.offsetLeft, el.offsetTop] // offsets ignore transforms, so a running slide or the speaker's scale don't count
+      next[name] = [x, y]
+      const old = spots.current[name]
+      if (!still && old && (old[0] !== x || old[1] !== y)) {
+        el.animate([{ translate: `${old[0] - x}px ${old[1] - y}px` }, { translate: '0 0' }], { duration: 350, easing: 'ease-in-out' })
+      }
+    }
+    spots.current = next
+  })
   return (
     <div className="reader-cast-wrap">
       <p className={`reader-cast-bubble reader-book-bubble${askBook ? ' shown' : ''}`} role="status" aria-hidden={!askBook}>
         Can you bring the book closer?
       </p>
-      <div ref={castRef} className={`reader-cast${askBook ? ' looking' : ''}${cheer ? ' cheer' : ''}`}>
-        {agents.map(({ voice, agent, names }) => (
-          <div key={voice} className={`reader-cast-item${speaking.includes(voice) ? ` speaking${paused ? '' : ' talking'}` : ''}${handFrom === voice ? ' handing' : ''}`}>
-            <VoiceAgent agent={agent} size={76} label={false} />
-            <span className="reader-cast-name">{names.join(', ')}</span>
+      <div className="reader-cast" ref={row}>
+        {characters.filter((c) => present.has(c.name) || leaving.has(c.name)).map(({ name, img }) => (
+          <div key={name} data-name={name} className={`reader-cast-item${present.has(name) ? '' : ' leaving'}${speaking.includes(name) ? ' speaking' : ''}`}>
+            {img ? <img className="reader-cast-face" src={`/images/${id}/${img}`} alt="" />
+              : <PersonSilhouette className="reader-cast-face reader-cast-silhouette" />}
+            <span className="reader-cast-name">{name}</span>
           </div>
         ))}
       </div>

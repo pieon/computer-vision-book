@@ -29,6 +29,11 @@ def test_page_check():
         assert best == 1, scores  # turned to the next page
         assert _page_check(photo, [b, a], 0)[0] == 0, scores  # still on this page
         assert _page_check(blank, [a, b], 0)[0] == 0  # nothing recognisable: stay
+        assert _page_check(photo, [a, blank, b], 0)[0] == 0  # two ahead: not looked at
+        assert _page_check(photo, [a, blank, b], 0, every=True)[0] == 2  # every: two ahead
+        best, e_scores = _page_check(photo, [a, b, blank], 0, every=True)
+        assert best == 1 and set(e_scores) == {0, 1}, e_scores  # every: the next page first, the rest not compared
+        assert _page_check(photo, [b, blank, a], 2, every=True)[0] == 0  # every: two back
         # a version of the next page matches: that version decides; older ones are tried too
         best, v_scores, version = version_check(photo, [[blank], [blank, b]], 0)
         assert (best, version) == (1, os.path.basename(b)), (v_scores, version)

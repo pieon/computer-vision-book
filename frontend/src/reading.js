@@ -193,3 +193,11 @@ export function talkIn(lineVariants, nextVariants, text) {
 export function readWords(line, heard) {
   return [...new Set(matched(words(line), words(heard)).map((p) => p.at))]
 }
+
+// The reader's lines right after line `at`, back to back: stops at the first line someone else voices (`voiced`).
+// Reading ahead may jump only within these, never past another character's line.
+export function backToBack(lines, at, voiced) {
+  const run = []
+  for (let i = at + 1; i < lines.length && !voiced(lines[i]); i++) run.push(i)
+  return run
+}

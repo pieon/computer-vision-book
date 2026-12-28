@@ -27,8 +27,9 @@ SHEET_DIR = os.path.join(ROOT, "output", "turn_sheets") # one folder per reading
 TURN_P = 0.65
 
 
-def page_after_turn(book_id, page, photo, times):
-    """Which page the photo shows: the scans first, then reading versions if unsure. Returns (page, counts, version)."""
+def page_after_turn(book_id, page, photo, times, every=False):
+    """Which page the photo shows: the scans first, then reading versions if unsure. Returns (page, counts, version).
+    every: any page of the book, back or ahead (the reader's mid-page check); else this page or the next."""
     with timed(times, "db_read"):
         doc = books.find_one({"_id": book_id}, {"book": 1}) or {}
         pages = doc["book"][0]["Book"]["Pages"].values() if doc else []
@@ -41,11 +42,11 @@ def page_after_turn(book_id, page, photo, times):
         with timed(times, "unwarp"):
             unwarp_img(model, device, src, IMG_SIZE, out, flip=False)  # same as add_page: the app already mirrored it
         with timed(times, "match"):
-            best, scores = _page_check(out, paths, page)
+            best, scores = _page_check(out, paths, page, every)
         if any(s["inliers"] >= 25 for s in scores.values()):
             return best, scores, None
         with timed(times, "match_versions"):
-            found = version_check(src, versions, page)
+            found = version_check(src, versions, page, every)
     return found or (best, scores, None)
 
 
@@ -115,12 +116,18 @@ def _fingerprint(path):
     return _cached_features(path, os.path.getmtime(path))
 
 
-def _page_check(photo_path, page_paths, page):
-    """This page or the next? Per page {inliers, good, total}; stays on `page` without 25+ inliers."""
+def _page_check(photo_path, page_paths, page, every=False):
+    """This page or the next (every: any page)? Per page {inliers, good, total}; stays on `page` without 25+ inliers.
+    every: this page and the next first; the whole book only if neither is sure (the usual case costs 2 comparisons)"""
+    if every:
+        # ponytail: the photo's features are found again below; pass kp/des in if it's ever slow
+        best, scores = _page_check(photo_path, page_paths, page)
+        if any(s["inliers"] >= 25 for s in scores.values()):
+            return best, scores
     kp, des = _features(photo_path)
     matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
     scores = {}
-    for i in (page, page + 1):
+    for i in (range(len(page_paths)) if every else (page, page + 1)):
         if i >= len(page_paths) or not os.path.isfile(page_paths[i]):
             continue
         kp2, des2 = _fingerprint(page_paths[i])
@@ -139,26 +146,27 @@ def _page_check(photo_path, page_paths, page):
     return (best if best in scores and scores[best]["inliers"] >= 25 else page), scores
 
 
-def version_check(photo_path, versions, page):
+def version_check(photo_path, versions, page, every=False):
     """The photo as taken against reading versions, newest first; the first with 25 inliers decides. None if none."""
     # ponytail: every version is tried; limit to the newest few if replies get slow
     mine = [list(v) for v in versions]
-    for k in range(max((len(mine[i]) for i in (page, page + 1) if i < len(mine)), default=0)):
+    for k in range(max((len(mine[i]) for i in (range(len(mine)) if every else (page, page + 1)) if i < len(mine)), default=0)):
         paths = [v[k] if k < len(v) else "" for v in mine]  # "": no k-th version, skipped like a missing file
-        v_best, v_scores = _page_check(photo_path, paths, page)
+        v_best, v_scores = _page_check(photo_path, paths, page, every)
         if any(s["inliers"] >= 25 for s in v_scores.values()):
             return v_best, v_scores, os.path.basename(paths[max(v_scores, key=lambda i: v_scores[i]["inliers"])])
     return None
 
 
 @router.post("/turn")
-async def turn(request: Request, book: str = Query(pattern=BOOK_ID), page: int = Query(ge=0), reading: str = ""):
-    """POST a photo of the open book; replies {page, scores, version, times}"""
+async def turn(request: Request, book: str = Query(pattern=BOOK_ID), page: int = Query(ge=0), reading: str = "",
+               every: bool = False):
+    """POST a photo of the open book; replies {page, scores, version, times}. every: compare with all pages, not just the next"""
     times = {}
     with timed(times, "upload"):
         photo = await request.body()
     try:
-        best, scores, version = await run_in_threadpool(page_after_turn, book, page, photo, times)
+        best, scores, version = await run_in_threadpool(page_after_turn, book, page, photo, times, every)
     except Exception as e:
         traceback.print_exc()
         report(book, f"turn from {page} FAILED", times)

@@ -21,19 +21,36 @@ test('a motion followed by the page still being there is dropped: no call', () =
   expect(r.actions).toEqual([])
 })
 
-test('ORB unsure for FALLBACK_AFTER replies after a sheet: one call, with the biggest peak', () => {
+test('ORB unsure for FALLBACK_AFTER replies after sheets: every candidate is sent', () => {
   const r = run([sheet(12, 100), sheet(34, 150), ...unsure(200)])
-  expect(r.actions).toEqual([{ decide: { blob: 'sheet34', peak: 34, at: 150 } }])
-  expect(r.state.deciding).toBe(true)
+  expect(r.actions).toEqual([{ decide: [{ blob: 'sheet12', peak: 12, at: 100 }, { blob: 'sheet34', peak: 34, at: 150 }] }])
+  expect(r.state.asking).toBe(2)
+  expect(r.state.candidates).toEqual([])
 })
 
 test('one reply short of FALLBACK_AFTER: no call yet', () => {
   expect(run([sheet(30, 100), ...unsure(200, FALLBACK_AFTER - 1)]).actions).toEqual([])
 })
 
-test('no second call while one is in flight', () => {
+test('unsure replies while asking add no call; a new sheet while asking is sent at once', () => {
   const r = run([sheet(30, 100), ...unsure(200), ...unsure(300)])
   expect(r.actions.filter((a) => a.decide)).toHaveLength(1)
+  const more = run([sheet(25, 400)], r.state)
+  expect(more.actions).toEqual([{ decide: [sheet(25, 400)] }])
+  expect(more.state.asking).toBe(2)
+})
+
+test('a no_turn on one sheet waits for the others; a page_turn on any is done', () => {
+  const asked = run([sheet(8, 100), sheet(30, 150), ...unsure(200)]).state
+  const one = run([{ type: 'decision', turned: false, choice: 'no_turn', p: 0.9 }], asked)
+  expect(one.state.asking).toBe(1)
+  expect(run([{ type: 'decision', turned: true, p: 0.9 }], one.state).actions).toEqual([{ done: 'decision' }])
+})
+
+test('every sheet says no_turn: start over', () => {
+  const asked = run([sheet(8, 100), sheet(30, 150), ...unsure(200)]).state
+  const no = { type: 'decision', turned: false, choice: 'no_turn', p: 0.9 }
+  expect(run([no, no], asked).state).toEqual(START)
 })
 
 test('ORB sees the next page first: done by ORB, no call', () => {

@@ -48,14 +48,20 @@ def number_word(n):
     return ONES[n] if n < 20 else TENS[n // 10] + ONES[n % 10]
 
 
+# a blank line, then a capital: a new stanza or paragraph. Ends a narration line even without a period (verse
+# like SNAKES has none). A lowercase or "..." continuation after a blank line is the same sentence.
+STANZA = re.compile(r"\n\s*\n(?=[\"'(\[]?[A-Z])")
+
+
 def split_lines(text):
-    """Split page text into [(is_quote, line)]; an unclosed quote runs to the end"""
+    """Split page text into [(is_quote, line)]; an unclosed quote runs to the end; narration also splits at STANZA"""
     text = normalize(text)
     spans, at = [], 0
     for m in QUOTE.finditer(text):
         spans += [(False, text[at:m.start()]), (True, m.group())]
         at = m.end()
     spans.append((False, text[at:]))
+    spans = [(q, part) for q, s in spans for part in ([s] if q else STANZA.split(s))]
     return [(q, " ".join(s.split())) for q, s in spans if s.strip()]
 
 
@@ -312,6 +318,11 @@ if __name__ == "__main__":
         [(True, "'Maybe I was too stern,'"), (False, "she fretted. Miss Rosemary wasn't worried.")]
     assert split_lines("'I'm cool. See you after school.") == [(True, "'I'm cool. See you after school.")]
     assert split_lines("Zoe's dog wasn't there.") == [(False, "Zoe's dog wasn't there.")]
+    # verse without periods: a stanza (blank line, then a capital) is a line; a lowercase continuation is not
+    assert split_lines("You're the kind of kid\nWho likes to wrestle squid\n\nIn no uncertain terms\nYou love") == \
+        [(False, "You're the kind of kid Who likes to wrestle squid"), (False, "In no uncertain terms You love")]
+    assert split_lines("Down went the rocket,\n\n...but\n\nfollowed by a cat.") == \
+        [(False, "Down went the rocket, ... but followed by a cat.")]
     assert split_lines('"He said \'hi\' to me," said Zoe.') == [(True, '"He said \'hi\' to me,"'), (False, "said Zoe.")]
     assert assign_speakers(split_lines("'Hi,' said Zoe."), ["Zoe"]) == ["Zoe", "Narrator"]
     assert find_names(["'Hi,' said Zoe."]) == ["Zoe"]

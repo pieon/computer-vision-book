@@ -39,21 +39,19 @@ export function cropImage(img, band, onBlob, { quality = 0.92 } = {}) {
   canvas.toBlob((blob) => blob && onBlob(blob), 'image/jpeg', quality)
 }
 
-// Full-resolution photo cut to `band`, mirrored (front camera), turned `turn` degrees clockwise. Hands back { blob, url }.
-export function snap(video, onPhoto, { maxWidth = Infinity, quality = 0.92, band = FULL, mirror = true, turn = 0 } = {}) {
+// Full-resolution photo cut to `band`, mirrored (front camera). Hands back { blob, url }.
+export function snap(video, onPhoto, { maxWidth = Infinity, quality = 0.92, band = FULL } = {}) {
   const [sx, sy, sw, sh] = crop(video, band)
   const scale = Math.min(1, maxWidth / sw)
   const w = Math.round(sw * scale)
   const h = Math.round(sh * scale)
-  const sideways = turn % 180 !== 0
   const canvas = document.createElement('canvas')
-  canvas.width = sideways ? h : w
-  canvas.height = sideways ? w : h
+  canvas.width = w
+  canvas.height = h
   const ctx = canvas.getContext('2d')
-  ctx.translate(canvas.width / 2, canvas.height / 2) // turn and mirror about the centre
-  ctx.rotate((turn * Math.PI) / 180)
-  if (mirror) ctx.scale(-1, 1)
-  ctx.drawImage(video, sx, sy, sw, sh, -w / 2, -h / 2, w, h)
+  ctx.translate(w, 0) // mirror
+  ctx.scale(-1, 1)
+  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h)
   canvas.toBlob((blob) => blob && onPhoto({ blob, url: URL.createObjectURL(blob) }), 'image/jpeg', quality)
 }
 

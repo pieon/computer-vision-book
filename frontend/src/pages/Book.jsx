@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { getBook, getJson, getReader, remove, request, ttsUrl } from '../api.js'
-import { snap, startCamera } from '../camera.js'
-import { NextIcon, NextPageIcon, PauseIcon, PlayIcon, PrevIcon, PrevPageIcon } from '../components/icons.jsx'
+import { startCamera } from '../camera.js'
+import { LineDownIcon, LineUpIcon, NextPageIcon, PauseIcon, PlayIcon, PrevPageIcon } from '../components/icons.jsx'
 import { narrator, play, singers } from '../narrator.js'
 import { speakersOf } from '../speakers.js'
-import { loadModes, musicFor, playEffect, preload, saveModes, setLoop, setLoopLevel, setMusic, setVoiceDuck, stopAll, TURN_EFFECT } from '../sounds.js'
+import { ding, loadModes, musicFor, playEffect, preload, saveModes, setLoop, setLoopLevel, setMusic, setVoiceDuck, stopAll, TURN_EFFECT } from '../sounds.js'
 import BookEditor from './BookEditor.jsx'
 import PagePick from './PagePick.jsx'
-import CropPhotos from './CropPhotos.jsx'
-import { isRead, readWords, sameWord, splitAtPause, talkIn, variants, words } from '../reading.js'
+import { backToBack, isRead, readWords, sameWord, splitAtPause, talkIn, variants, words } from '../reading.js'
 import { ORB_SURE } from '../fallback.js'
-import { watchTurn } from '../turn.js'
-import { agentOf, mouthOpen } from '../components/VoiceAgent.jsx'
+import { peekTurn, watchTurn } from '../turn.js'
+import { agentOf } from '../components/VoiceAgent.jsx'
 import { QuestionCard, ReaderCast, ReaderCue, ReaderSettings, ReaderText } from '../components/ReaderParts.jsx'
 import { listen } from '../stt.js'
 
@@ -20,8 +19,7 @@ import { listen } from '../stt.js'
 const SHOW_BOOK_AFTER = 12
 const SOUNDS_CHECK_MS = 5000 // sounds still being made: check this often,
 const SOUNDS_WAIT_MS = 5 * 60 * 1000 // for at most this long
-const NEXT_SHOT_MS = 1000 // Next page photo delay, so the hand is gone
-const TURN_PAUSE_MS = 500 // after the page-flip cue ends, wait this long before the first spoken line (tune by ear)
+const TURN_PAUSE_MS = 250 // after the page-flip cue ends, wait this long before the first spoken line (tune by ear)
 
 const constraints = { video: { facingMode: 'user', width: { ideal: 4032 }, height: { ideal: 3024 } }, audio: { echoCancellation: true, noiseSuppression: true } }
 // startPage: the page to open on (from Home)
@@ -51,7 +49,7 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   const pageId = useRef(0) // drops late questions
   const asked = useRef([])
   const [askBook, setAskBook] = useState(false)
-  const [question, setQuestion] = useState(null) // shown as soon as it comes (not spoken); its X closes it for good
+  const [questions, setQuestions] = useState([]) // this page's questions, shown as they come (not spoken); the X closes them all
   const [mic, setMic] = useState(null) // mic track, for the reader's waveform
   const [cheer, setCheer] = useState(false) // reader waveform bounces after a read line
   const [showText, setShowText] = useState(false)
@@ -112,12 +110,14 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       jump ? `| jumped to line ${jump.at + 1}` : '')
     if (extra.length) utter.current.ask = { line, pageText, img } // asked at the utterance's end
     if (!result.read && !jump) return
-    lineRead(jump?.at, !result.read)
+    lineRead(jump?.at, !result.read, jump?.sound)
   }
 
-  // The tracked line is read (or line `jumpTo` was read instead): cheer, then the next line
-  function lineRead(jumpTo, jumped = false) {
-    if (!jumped) playEnd('line read')
+  // The tracked line is read (or line `jumpTo` was read instead): cheer, then the next line.
+  // A jump plays the effect of the line read (`jumpSound`), not the skipped one's.
+  function lineRead(jumpTo, jumped = false, jumpSound = null) {
+    if (jumped) endSound.current = ['pause', 'end'].includes(modesRef.current.effects) ? jumpSound ?? null : null
+    playEnd(jumped ? `line ${jumpTo + 1} read (jumped)` : 'line read')
     tracking.current = null
     gap.current = true
     setCheer(true)
@@ -152,15 +152,20 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
         console.log('[question]', q || '(none)')
         if (!q || forPage !== pageId.current) return
         asked.current.push(q)
-        setQuestion(q)
+        setQuestions((qs) => [...qs, q])
       })
       .catch((e) => console.log('[question] failed:', e))
       .finally(() => { asking.current = false })
   }
 
   const [musicSet, setMusicSet] = useState(null) // the book's mood music set, e.g. 'V2' (Book.Music)
+  const [faces, setFaces] = useState({}) // character name -> picture cropped on the Cast page
   const load = () => getBook(id)
-    .then((book) => { setMusicSet(book.Music ?? null); return Object.entries(book.Pages).map(([key, p]) => ({ ...p, key })) })
+    .then((book) => {
+      setMusicSet(book.Music ?? null)
+      setFaces(Object.fromEntries((book.Characters ?? []).filter((c) => c.img).map((c) => [c.Name, c.img])))
+      return Object.entries(book.Pages).map(([key, p]) => ({ ...p, key }))
+    })
   useEffect(() => {
     load().then((ps) => { setPages(ps); setIndex((i) => Math.min(i, ps.length - 1)) }).catch((e) => setError(e.message))
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -223,17 +228,14 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   const pageText = page?.text.map((l) => l.Dialogue).join('\n') ?? ''
   const lastLine = !page || line >= page.text.length - 1
   const atEnd = pages && index === pages.length - 1 && lastLine
-  // Voice row: one agent per voice, with its characters
-  const agents = Object.entries(cast).reduce((list, [name, voice]) => {
-    if (!voice || name === 'Onomatopoeia' || !agentOf(voice)) return list
-    const at = list.find((a) => a.voice === voice)
-    if (at) at.names.push(name)
-    else list.push({ voice, agent: agentOf(voice), names: [name] })
-    return list
-  }, [])
-  const speaking = !turnWait && !finished ? voicesOf(current) : []
-  // reader's turn: the voice that just spoke looks down at the reader's waveform
-  const handFrom = current && !voiceOf(current) && !turnWait && !finished ? voiceOf(page.text[line - 1]) : ''
+  // Character row: each character an agent voices, with their picture
+  const characters = Object.entries(cast)
+    .filter(([name, voice]) => voice && name !== 'Onomatopoeia' && agentOf(voice))
+    .map(([name]) => ({ name, img: faces[name] }))
+  // who has a line on this page: only they show in the row
+  const present = new Set((page?.text ?? []).flatMap((l) => speakersOf(l.Character ?? '', Object.keys(cast))))
+  // the characters speaking this line (both of a duet); none on the reader's lines
+  const speaking = current && voiceOf(current) && !turnWait && !finished ? speakersOf(current.Character, Object.keys(cast)) : []
 
   // Line `at` (default: this one) is done: next line, or wait for the page turn
   function lineDone(at = line) {
@@ -270,29 +272,35 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
   }
   useEffect(() => { lineDoneRef.current = lineDone })
 
-  // Decision-model turn, in order: snap the book, ask which page (PagePick), then mark the book in the photo (CropPhotos)
-  const [confirm, setConfirm] = useState(null) // { blob, url, page } while PagePick is open
-  const [marking, setMarking] = useState(null) // { blob, url, page } being cropped, after a turn
-  function decisionTurn(video, p) {
+  // Decision-model turn: pause, ask which page (PagePick), then resume there.
+  // No new photo is saved, so each page keeps one ORB fingerprint.
+  // Peek turn (ORB saw another page mid-reading, `ask`): the same picker, asking first; "No" keeps reading.
+  const [confirm, setConfirm] = useState(null) // { page, ask } while PagePick is open
+  const declined = useRef(new Set()) // pages the reader said "No" to on this page
+  function decisionTurn(p) {
     setPaused(true)
-    snap(video, (s) => setConfirm({ ...s, page: p })) // frame grabbed now; PagePick opens once the photo exists
+    setConfirm({ page: p })
   }
   function pick(i) {
-    goPage(i)
+    if (!confirm?.ask) goPage(i)
+    else if (i !== index) turnTo(i)
     setConfirm(null)
-    setMarking({ ...confirm, page: i })
+    setPaused(false)
   }
-  // Next page button: no PagePick; pause, snap after NEXT_SHOT_MS, then mark the book in the photo (CropPhotos)
-  function nextPage() {
-    const p = index + 1
-    goPage(p)
-    // setPaused(true)
-    const video = videoRef.current
-    // setTimeout(() => {
-    //   if (video?.videoWidth && video.srcObject?.active) snap(video, (s) => setMarking({ ...s, page: p }))
-    //   else setPaused(false)
-    // }, NEXT_SHOT_MS)
+  function stay() {
+    declined.current.add(confirm.page)
+    setConfirm(null)
+    setPaused(false)
   }
+  // A camera-seen turn: the new page, its first line after the flip cue and the pause (see afterEffect)
+  function turnTo(p) {
+    setIndex(p)
+    setLine(0)
+    afterEffect.current = playEffect(cuesRef.current.turn, 'cue: page turned', TURN_EFFECT)
+      .then(() => new Promise((done) => setTimeout(done, TURN_PAUSE_MS)))
+  }
+  // Next page button: no PagePick
+  const nextPage = () => goPage(index + 1)
   const leave = () => onBack()
 
   // New line: match only the reader's lines
@@ -304,8 +312,9 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       ? {
           variants: variants(current.Dialogue), line: current.Dialogue, pageText, img: page.img,
           sound: current.Character === 'Onomatopoeia', // any final reads it: see onText
-          // the next 2 lines, any length: reading one skips ahead to it
-          ahead: upcoming.slice(0, 2).map(({ at, l }) => ({ at, variants: variants(l.Dialogue) })),
+          // the next 2 lines, any length, back to back (no other character's line between): reading one skips ahead to it
+          ahead: backToBack(page.text, line, (l) => !!voiceOf(l)).slice(0, 2)
+            .map((at) => ({ at, variants: variants(page.text[at].Dialogue), sound: page.sounds?.lines?.[at] })),
           // next lines as one text, short ones too: reading them is not talk
           next: variants(upcoming.map(({ l }) => l.Dialogue).join(' ')),
         }
@@ -323,7 +332,8 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     asked.current = []
     utter.current = { text: '', ask: null }
     pageDone.current = null
-    setQuestion(null)
+    declined.current = new Set()
+    setQuestions([])
     setTurnWait(false)
   }, [index])
 
@@ -339,12 +349,8 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     if (paused || !turnWait || !video?.videoWidth) return
     const query = new URLSearchParams({ book: id, page: index, reading: reading.current })
     const goTo = (p, by) => {
-      setIndex(p)
-      setLine(0)
-      // the new page's first narrated line waits for the flip, then the pause (see afterEffect)
-      afterEffect.current = playEffect(cuesRef.current.turn, 'cue: page turned', TURN_EFFECT)
-        .then(() => new Promise((done) => setTimeout(done, TURN_PAUSE_MS)))
-      if (by === 'decision') decisionTurn(video, p)
+      turnTo(p)
+      if (by === 'decision') decisionTurn(p)
     }
     // unsure ORB replies in a row, for the "see the book" bubble
     let unsure = 0
@@ -355,6 +361,24 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     const stopTurn = watchTurn(video, query, index, goTo, onOrb)
     return () => { stopTurn(); setAskBook(false) }
   }, [paused, turnWait, index, id])
+
+  // While lines are read, and while waiting for the turn: every 2 s, does the book show another page (any, back or ahead)?
+  // The next page mid-reading: they turned and tracking missed it, so move there silently. Any other page: ask
+  // (PagePick with "No, keep reading"). While waiting for the turn, the next page is left to the turn watcher above.
+  useEffect(() => {
+    if (camStatus || !pages || paused || finished) return
+    const query = new URLSearchParams({ book: id, page: index, reading: reading.current }).toString()
+    return peekTurn(videoRef.current, query, index, (p) => {
+      if (turnWait && p === index + 1) return // the next page: the turn watcher turns it, with the cue
+      if (p === index + 1) {
+        console.log('[peek] on the next page: moving there silently')
+        return goPage(p) // no flip cue, no pause
+      }
+      if (declined.current.has(p)) return
+      setPaused(true) // stops the voice, speech matching, the turn watcher and this check
+      setConfirm({ page: p, ask: true })
+    })
+  }, [camStatus, pages, paused, turnWait, finished, index, id])
 
   // Sound effects, in the modes picked in the Sounds menu (sounds.js)
   const [modes, setModes] = useState(loadModes)
@@ -371,12 +395,12 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     preload([sounds, nextSounds].flatMap((s) => [s?.setting, ...Object.values(s?.lines ?? {})]))
   }, [sounds, nextSounds])
   // keeps playing while waiting for the page turn: image-only pages wait from the start
-  useEffect(() => { setLoop(modes.setting && !paused && !confirm && !marking && !finished ? sounds?.setting ?? null : null) }, [modes.setting, paused, confirm, marking, finished, sounds])
+  useEffect(() => { setLoop(modes.setting && !paused && !confirm && !finished ? sounds?.setting ?? null : null) }, [modes.setting, paused, confirm, finished, sounds])
   // Mood music: the page's main mood (mood.choice); one track runs on across pages of the same mood
   const mood = page && (page.mood?.choice ?? 'neutral')
   const nextMood = pages?.[index + 1]?.mood?.choice
   useEffect(() => { if (modes.music) preload([musicFor(nextMood, musicSet)]) }, [modes.music, nextMood, musicSet])
-  useEffect(() => { setMusic(modes.music && mood && !paused && !confirm && !marking && !finished ? musicFor(mood, musicSet) : null) }, [modes.music, mood, musicSet, paused, confirm, marking, finished])
+  useEffect(() => { setMusic(modes.music && mood && !paused && !confirm && !finished ? musicFor(mood, musicSet) : null) }, [modes.music, mood, musicSet, paused, confirm, finished])
   // background level: eased down once the page is read (image-only pages wait for the turn from the start: full there)
   useEffect(() => { setLoopLevel(turnWait && page?.text.length ? 'turning' : 'full') }, [turnWait]) // eslint-disable-line react-hooks/exhaustive-deps
   const endSound = useRef(null) // reader line's effect, played when the line is read ('pause' and 'end' modes)
@@ -395,6 +419,8 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
     if ((modes.effects === 'pause' || modes.effects === 'end') && !voiceOf(current)) endSound.current = sound // narrated: see the narration effect
   }, [current]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (finished) playEffect(cuesRef.current.end, 'cue: book finished') }, [finished])
+  const picking = !!confirm
+  useEffect(() => { if (picking) ding() }, [picking]) // the page picker opened: a soft ding to look up
   useEffect(() => { if (askBook) playEffect(cuesRef.current.ask, 'cue: see the book') }, [askBook])
 
   // Music and background dip while a line is spoken (an AI voice, or the reader's whole turn)
@@ -482,7 +508,6 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
 
   // Voiced line's progress bar, set each frame without a re-render
   const barRef = useRef(null)
-  const castRef = useRef(null) // voice row: gets --open for the speaking mouth
   // Reader orb: glows twice on showing up (CSS), and again after 5 s of silence (MicWave onQuiet)
   const meRef = useRef(null)
   const nudge = () => {
@@ -500,7 +525,6 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       const { currentTime: t, duration: d, ended } = players.reduce((a, b) => ((b.duration || 0) > (a.duration || 0) ? b : a))
       const clip = ended || !Number.isFinite(d) || !d ? 0 : t / d // through the clip playing; mouth shut between clips
       if (barRef.current) barRef.current.value = seg.current.from + seg.current.share * clip
-      castRef.current?.style.setProperty('--open', mouthOpen(seg.current.share && clip).toFixed(3))
       frame = requestAnimationFrame(tick)
     }
     tick()
@@ -556,11 +580,10 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
             {camStatus && <span>{camStatus}</span>}
           </div>
         </div>
-        {question && <QuestionCard text={question} onClose={() => setQuestion(null)} />}
-        {agents.length > 0 && <ReaderCast agents={agents} askBook={askBook} cheer={cheer} speaking={speaking}
-          paused={paused} handFrom={handFrom} castRef={castRef} />}
+        {questions.length > 0 && <QuestionCard questions={questions} onClose={() => setQuestions([])} />}
+        {characters.length > 0 && <ReaderCast id={id} characters={characters} present={present} askBook={askBook} speaking={speaking} />}
         {turnWait && (
-          <p className="text-secondary" role="status">
+          <p className="text-secondary reader-turn-hint" role="status">
             Turn the page
           </p>
         )}
@@ -573,17 +596,23 @@ export default function Book({ id, cast, onBack, startPage = 0 }) {
       {pages && (
         <div className="reader-controls">
           <button type="button" aria-label="Previous page" disabled={index === 0} onClick={() => goPage(index - 1)}>{PrevPageIcon}</button>
-          <button type="button" aria-label="Previous line" disabled={line === 0} onClick={prev}>{PrevIcon}</button>
+          {/* lines: up and down, like the text */}
+          <div className="reader-lines" role="group" aria-label="Line">
+            <button type="button" aria-label="Previous line" disabled={line === 0} onClick={prev}>{LineUpIcon}</button>
+            <button type="button" aria-label="Next line" disabled={turnWait || finished} onClick={skipLine}>{LineDownIcon}</button>
+          </div>
           <button type="button" className="reader-play" aria-label={paused ? 'Play' : 'Pause'}
             onClick={() => setPaused(!paused)}>{paused ? PlayIcon : PauseIcon}</button>
-          <button type="button" aria-label="Next line" disabled={turnWait || finished} onClick={skipLine}>{NextIcon}</button>
-          <button type="button" aria-label="Next page" disabled={index === pages.length - 1} onClick={nextPage}>{NextPageIcon}</button>
+          {/* the main button: biggest and in the accent color */}
+          <button type="button" className="reader-next" aria-label="Next page" disabled={index === pages.length - 1} onClick={nextPage}>
+            {NextPageIcon}<span>Next page</span>
+          </button>
         </div>
       )}
 
       {editing && <div className="reader-edit"><BookEditor id={id} index={index} onBack={closeEdit} /></div>}
-      {confirm && pages && <PagePick id={id} pages={pages} guess={confirm.page} onPick={pick} />}
-      {marking && <CropPhotos id={id} shots={[marking]} onDone={() => { setMarking(null); setPaused(false) }} />}
+      {confirm && pages && <PagePick id={id} pages={pages} guess={confirm.page} onPick={pick}
+        title={confirm.ask ? 'Did you turn to another page?' : undefined} onStay={confirm.ask ? stay : undefined} />}
     </div>
   )
 }

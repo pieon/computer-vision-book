@@ -1,6 +1,6 @@
 // Self-check for the reading tracker's matcher. Run: node src/reading.test.js (prints "ok", or throws on a failure)
 import assert from 'node:assert/strict'
-import { isRead, readWords, splitAtPause, talkIn, variants } from './reading.js'
+import { backToBack, isRead, readWords, splitAtPause, talkIn, variants } from './reading.js'
 
 const read = (line, heard) => isRead(variants(line), heard).read
 
@@ -115,4 +115,10 @@ assert.equal(tail('the little dog barked at the big red ball', 'the big red ball
 assert.equal(tail('one day the little brown dog barked at the big red ball', 'big red ball'), 'words 25%', '25% tail')
 assert.equal(tail('the little dog barked at the red ball', 'red ball'), '', 'no 25% under 9 words: 2 words kept')
 assert.equal(tail('one day the little brown dog barked at the big red ball', 'one day the'), '', 'the start never passes')
+// jump ahead only within the reader's back-to-back lines (V: someone else voices it)
+const run = (kinds, at) => backToBack(kinds, at, (k) => k === 'V')
+assert.deepEqual(run(['R', 'R', 'R'], 0), [1, 2], 'back to back')
+assert.deepEqual(run(['R', 'V', 'R'], 0), [], 'a character line between: no jump')
+assert.deepEqual(run(['R', 'R', 'V', 'R'], 0), [1], 'stops at the character line')
+assert.deepEqual(run(['R', 'R'], 1), [], 'last line')
 console.log('ok')
